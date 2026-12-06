@@ -1,0 +1,4 @@
+# Install paket berikut jika ingin mengaktifkan inferensi PyTorch real-time dengan file bobot .pth
+torch>=2.1.0
+torchvision>=0.16.0
+timm>=1.0.0

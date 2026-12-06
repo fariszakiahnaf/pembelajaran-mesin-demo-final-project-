@@ -1,0 +1,18 @@
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Large trained model checkpoints (download separately from Google Drive into weights/)
+weights/*.pt
+weights/*.pth
+weights/*.onnx
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DermaScan AI — Klasifikasi 7 Kelas Lesi Kulit HAM10000</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" opacity="0.35"/>
+            <circle cx="12" cy="12" r="5" stroke="currentColor" stroke-width="2"/>
+            <circle cx="12" cy="12" r="2" fill="currentColor"/>
+            <path d="M12 2V5M12 19V22M2 12H5M19 12H22" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">DermaScan AI</div>
+          <div class="brand-sub">HAM10000 7-Class Dermoscopy &bull; Informatika UMM</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist">
+        <button class="nav-tab active" data-tab="screening" role="tab">Skrining &amp; Grad-CAM</button>
+        <button class="nav-tab" data-tab="dashboard" role="tab">Dashboard 9 Eksperimen</button>
+        <button class="nav-tab" data-tab="explorer" role="tab">Detail Run &amp; Per-Kelas</button>
+        <button class="nav-tab" data-tab="research" role="tab">Metodologi &amp; Bobot</button>
+      </nav>
+
+      <div class="engine-pill" id="engineStatusPill" title="Status backend inferensi">
+        <span class="status-dot"></span>
+        <span id="engineStatusText">Memuat...</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: SCREENING & GRAD-CAM WORKBENCH -->
+    <section id="tab-screening" class="tab-panel active">
+      <div class="hero-banner">
+        <div>
+          <span class="badge badge-primary">Proposed Model: ConvNeXt-Tiny + Soft Attention (S2)</span>
+          <h1>Skrining Citra Dermoskopi 7 Kelas Lesi Kulit</h1>
+          <p class="muted">
+            Unggah citra dermoskopi untuk klasifikasi 7 kelas HAM10000, uji pipeline <strong>DullRazor Hair Removal + CLAHE</strong>,
+            inspeksi peta aktivasi <strong>Grad-CAM</strong>, dan sesuaikan ambang skrining <strong>Melanoma</strong>.
+          </p>
+        </div>
+        <div class="hero-disclaimer">
+          <strong>Disclaimer Klinis:</strong> Aplikasi ini adalah prototipe riset komputasi sebagai alat bantu skrining awal,
+          <em>bukan</em> pengganti diagnosis dokter spesialis kulit (dermatolog).
+        </div>
+      </div>
+
+      <div class="screening-grid">
+        <!-- Left Column: Upload & Controls -->
+        <div class="card">
+          <div class="card-header">
+            <h2>1. Input Citra &amp; Konfigurasi</h2>
+            <span class="chip" id="modeChip">Mode Simulasi</span>
+          </div>
+
+          <div class="dropzone" id="dropzone">
+            <input type="file" id="imageInput" accept="image/*" hidden />
+            <div class="dropzone-icon">
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none">
+                <path d="M12 16V4M12 4L7 9M12 4L17 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M20 16V18C20 19.1 19.1 20 18 20H6C4.9 20 4 19.1 4 18V16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <div class="dropzone-title">Klik atau seret citra dermoskopi ke sini</div>
+            <div class="dropzone-sub">Mendukung JPG, PNG, WEBP &bull; Otomatis di-resize ke 224&times;224 px</div>
+          </div>
+
+          <div class="sample-bar">
+            <span class="sample-label">Atau uji cepat dengan sampel sintetis:</span>
+            <div class="sample-buttons">
+              <button type="button" class="btn btn-sm btn-ghost" data-sample="mel">Sampel Melanoma + Rambut</button>
+              <button type="button" class="btn btn-sm btn-ghost" data-sample="nv">Sampel Nevus (Jinak)</button>
+              <button type="button" class="btn btn-sm btn-ghost" data-sample="vasc">Sampel Vaskular</button>
+            </div>
+          </div>
+
+          <div class="controls-stack">
+            <div class="form-group">
+              <label for="modelSelect">Arsitektur Model</label>
+              <select id="modelSelect" class="select-input">
+                <option value="s2_m3">Proposed: ConvNeXt-Tiny + Soft Attention (S2 — Macro-AUC 0.9591)</option>
+                <option value="s3_m3">ConvNeXt-Tiny + Soft Attention + Preproc (S3 — Macro-F1 0.7343)</option>
+                <option value="s2_m1">Baseline: EfficientNet-B0 (S2 — 4.02M Params)</option>
+                <option value="s2_m2">EfficientNet-B0 + Soft Attention (S2 — 4.85M Params)</option>
+              </select>
+            </div>
+
+            <div class="toggle-row">
+              <div>
+                <div class="toggle-title">Aktifkan DullRazor Hair Removal + CLAHE</div>
+                <div class="toggle-desc">Black-hat 17&times;17 + Telea inpainting + CLAHE kanal L (Skenario 3)</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="preprocToggle" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="form-group">
+              <div class="label-row">
+                <label for="melThreshold">Ambang Peringatan Skrining Melanoma</label>
+                <span class="mono-val" id="melThresholdVal">35%</span>
+              </div>
+              <input type="range" id="melThreshold" min="10" max="80" value="35" step="5" class="range-input" />
+              <div class="range-hint">Ambang lebih rendah meningkatkan sensitivitas (recall) skrining melanoma.</div>
+            </div>
+
+            <button type="button" id="predictBtn" class="btn btn-primary btn-full" disabled>
+              Jalankan Klasifikasi &amp; Grad-CAM
+            </button>
+          </div>
+        </div>
+
+        <!-- Right Column: Visual Inspection & Results -->
+        <div class="card results-card">
+          <div class="card-header">
+            <h2>2. Hasil Prediksi &amp; Visualisasi Grad-CAM</h2>
+            <span class="mono-val muted" id="inferMeta">Menunggu input citra...</span>
+          </div>
+
+          <div id="emptyResultState" class="empty-state">
+            <div class="empty-icon">🔬</div>
+            <h3>Belum Ada Citra yang Dianalisis</h3>
+            <p class="muted">
+              Unggah citra dermoskopi di sebelah kiri atau klik salah satu tombol <strong>Sampel Sintetis</strong>
+              untuk langsung melihat hasil klasifikasi 7 kelas, deteksi rambut DullRazor, dan Grad-CAM.
+            </p>
+          </div>
+
+          <div id="resultContent" class="hidden">
+            <!-- Top Prediction & Melanoma Alert -->
+            <div class="prediction-summary">
+              <div class="pred-main" id="topPredBox">
+                <div class="pred-eyebrow">Prediksi Utama</div>
+                <div class="pred-title-row">
+                  <span class="pred-code" id="topCode">mel</span>
+                  <span class="pred-name" id="topName">Melanoma</span>
+                  <span class="risk-badge" id="topRiskBadge">Ganas</span>
+                </div>
+                <div class="pred-conf">Confidence: <strong id="topConf">0%</strong></div>
+                <p class="pred-desc" id="topDesc"></p>
+                <div class="pred-rec" id="topRec"></div>
+              </div>
+
+              <div class="mel-alert-box" id="melAlertBox">
+                <div class="mel-alert-title" id="melAlertTitle">Status Skrining Melanoma</div>
+                <div class="mel-alert-val" id="melAlertVal">0.0%</div>
+                <p id="melAlertMsg"></p>
+              </div>
+            </div>
+
+            <!-- Visual Stage Tabs -->
+            <div class="visual-workbench">
+              <div class="visual-panel">
+                <div class="visual-tabs">
+                  <button class="vtab active" data-view="gradcam_overlay">Grad-CAM Overlay</button>
+                  <button class="vtab" data-view="original">Original</button>
+                  <button class="vtab" data-view="preprocessed">DullRazor + CLAHE</button>
+                  <button class="vtab" data-view="hair_mask">Mask Rambut</button>
+                  <button class="vtab" data-view="gradcam_heatmap">Heatmap Saja</button>
+                </div>
+                <div class="image-stage">
+                  <img id="stageBaseImg" alt="Citra Dermoskopi" />
+                  <img id="stageOverlayImg" alt="Grad-CAM Heatmap" class="overlay-img hidden" />
+                </div>
+                <div class="stage-footer">
+                  <span class="muted small" id="hairCoverageText">Deteksi artefak rambut: 0%</span>
+                  <div class="opacity-ctrl" id="opacityCtrl">
+                    <label for="camOpacity" class="small muted">Opasitas Grad-CAM:</label>
+                    <input type="range" id="camOpacity" min="0" max="100" value="48" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- 7-Class Probability Bars -->
+              <div class="probs-panel">
+                <h3>Distribusi Probabilitas 7 Kelas</h3>
+                <div id="probBars" class="prob-bars"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: 9-EXPERIMENT ANALYTICS DASHBOARD -->
+    <section id="tab-dashboard" class="tab-panel">
+      <div class="section-head">
+        <div>
+          <h1>Dashboard Analisis 9 Eksperimen HAM10000</h1>
+          <p class="muted">
+            Hasil evaluasi terkontrol (3 Model &times; 3 Skenario) pada <strong>1.502 citra uji</strong> dengan pembagian bebas kebocoran tingkat lesi (70/15/15, seed 42).
+          </p>
+        </div>
+      </div>
+
+      <div class="kpi-grid" id="kpiGrid"></div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Perbandingan 9 Eksperimen (Skenario 1–3 &times; Model 1–3)</h2>
+            <p class="muted small">Klik batang grafik atau baris tabel untuk membuka detail Confusion Matrix, Per-Kelas, dan Kurva ROC.</p>
+          </div>
+          <div class="metric-switcher" id="metricSwitcher">
+            <button class="btn btn-sm active" data-metric="test_macro_f1">Test Macro-F1</button>
+            <button class="btn btn-sm" data-metric="test_macro_auc">Test Macro-AUC</button>
+            <button class="btn btn-sm" data-metric="test_accuracy">Test Accuracy</button>
+            <button class="btn btn-sm" data-metric="val_macro_f1">Val Macro-F1</button>
+          </div>
+        </div>
+        <div id="experimentsChart" class="chart-container"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Tabel Ringkasan 9 Eksperimen (summary.csv)</h2>
+          <span class="badge badge-success">Proposed Model: s2_m3 (Val Macro-F1 Tertinggi)</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="summaryTable">
+            <thead>
+              <tr>
+                <th>Run</th>
+                <th>Skenario</th>
+                <th>Model</th>
+                <th>Val Macro-F1</th>
+                <th>Test Acc (%)</th>
+                <th>Macro Prec (%)</th>
+                <th>Macro Recall (%)</th>
+                <th>Test Macro-F1 (%)</th>
+                <th>Macro-AUC</th>
+                <th>Params (M)</th>
+                <th>Infer (ms)</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="two-col-grid">
+        <div class="card">
+          <div class="card-header">
+            <h2>Uji Ablasi Terkontrol (Paired Lesion Bootstrap)</h2>
+            <span class="chip">2.000 Resamples, 95% CI</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="ablationTable">
+              <thead>
+                <tr>
+                  <th>Faktor Perbandingan</th>
+                  <th>Konteks</th>
+                  <th>&Delta; Macro-F1</th>
+                  <th>95% CI</th>
+                  <th>Signifikan?</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Perbandingan dengan State of the Art</h2>
+            <span class="chip">HAM10000</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="sotaTable">
+              <thead>
+                <tr>
+                  <th>Model / Referensi</th>
+                  <th>Split</th>
+                  <th>Acc (%)</th>
+                  <th>Macro-F1</th>
+                  <th>Macro-AUC</th>
+                  <th>Mel Recall</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: RUN DETAIL & PER-CLASS EXPLORER -->
+    <section id="tab-explorer" class="tab-panel">
+      <div class="section-head explorer-head">
+        <div>
+          <h1>Detail Eksperimen &amp; Analisis Per-Kelas</h1>
+          <p class="muted">Inspeksi Confusion Matrix 7&times;7 interaktif, metrik per kelas, kurva pelatihan, ROC, dan Grad-CAM.</p>
+        </div>
+        <div class="run-selector-box">
+          <label for="runSelect">Pilih Eksperimen:</label>
+          <select id="runSelect" class="select-input"></select>
+        </div>
+      </div>
+
+      <div class="kpi-grid" id="runKpiGrid"></div>
+
+      <div class="two-col-grid">
+        <div class="card">
+          <div class="card-header">
+            <h2>Confusion Matrix Interaktif (7&times;7 Data Uji)</h2>
+            <span class="muted small">Baris = Aktual &bull; Kolom = Prediksi</span>
+          </div>
+          <div id="cmHeatmap" class="cm-wrap"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Performa Per Kelas (per_class.csv)</h2>
+            <span class="chip" id="runSupportChip">n = 1.502</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table compact" id="perClassTable">
+              <thead>
+                <tr>
+                  <th>Kelas</th>
+                  <th>TP</th>
+                  <th>FP</th>
+                  <th>FN</th>
+                  <th>Prec (%)</th>
+                  <th>Recall (%)</th>
+                  <th>F1 (%)</th>
+                  <th>Spec (%)</th>
+                  <th>AUC</th>
+                  <th>Support</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Plot Evaluasi &amp; Visualisasi Hasil (results.zip)</h2>
+          <span class="muted small">Klik gambar untuk memperbesar</span>
+        </div>
+        <div class="gallery-grid" id="runGallery"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: RESEARCH METHODOLOGY & WEIGHTS SETUP -->
+    <section id="tab-research" class="tab-panel">
+      <div class="section-head">
+        <div>
+          <h1>Metodologi Penelitian &amp; Panduan Integrasi Bobot (.pth)</h1>
+          <p class="muted">Ringkasan arsitektur, distribusi pembagian dataset HAM10000 tingkat lesi, dan status integrasi PyTorch.</p>
+        </div>
+      </div>
+
+      <div class="two-col-grid">
+        <div class="card">
+          <div class="card-header">
+            <h2>Distribusi Dataset HAM10000 (Split Tingkat Lesi)</h2>
+            <span class="chip">7.470 Lesi Unik &bull; 10.015 Citra</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="splitTable">
+              <thead>
+                <tr>
+                  <th>Kelas</th>
+                  <th>Latih (70%)</th>
+                  <th>Validasi (15%)</th>
+                  <th>Uji (15%)</th>
+                  <th>Lesi Unik</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Status &amp; Cara Aktivasi Model PyTorch (.pth)</h2>
+            <span class="badge badge-primary" id="setupModeBadge">Mode Simulasi</span>
+          </div>
+          <div class="setup-guide">
+            <p class="muted">
+              Seluruh arsitektur PyTorch (<code>Model1EfficientNet</code>, <code>Model2EfficientNetSoftAttention</code>,
+              <code>Model3ConvNeXtSoftAttention</code>, <code>SoftAttentionBlock</code> 16-head, dan <code>GradCAM</code>)
+              sudah terpasang di <code>web_app/app/models.py</code>.
+            </p>
+            <ol class="setup-steps">
+              <li>
+                <strong>Install PyTorch &amp; timm:</strong>
+                <pre><code>pip install -r web_app/requirements-ml.txt</code></pre>
+              </li>
+              <li>
+                <strong>Salin file bobot hasil training</strong> dari Kaggle/Colab ke folder <code>web_app/weights/</code> dengan nama:
+                <code>s2_m3.pth</code> (Proposed), <code>s2_m1.pth</code>, <code>s2_m2.pth</code>, atau <code>s3_m3.pth</code>.
+              </li>
+              <li>
+                <strong>Restart server</strong> (<code>python run.py</code>). Status di pojok kanan atas akan otomatis berubah menjadi <strong>PyTorch Active</strong>.
+              </li>
+            </ol>
+            <div class="env-status-list" id="envStatusList"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="three-col-grid">
+        <div class="card arch-card">
+          <span class="badge">Model 1 — Baseline</span>
+          <h3>EfficientNet-B0</h3>
+          <p class="muted small">4,02 Juta Parameter &bull; Feature map 7&times;7&times;1280</p>
+          <ul class="arch-list">
+            <li>Backbone pretrained ImageNet (<code>timm</code>)</li>
+            <li>Global Average Pooling (GAP)</li>
+            <li>Dropout 0.3 &rarr; Dense 7 kelas (Softmax)</li>
+            <li>Baseline untuk mengukur efek Soft Attention</li>
+          </ul>
+        </div>
+        <div class="card arch-card">
+          <span class="badge">Model 2 — Lightweight + Attention</span>
+          <h3>EfficientNet-B0 + Soft Attention</h3>
+          <p class="muted small">4,85 Juta Parameter &bull; 16-Head Conv3D</p>
+          <ul class="arch-list">
+            <li>Soft Attention: <code>&alpha; = &Sigma; softmax(Conv3D(F))</code></li>
+            <li>Concat <code>[F, &gamma;(&alpha; &odot; F)]</code> &rarr; 2560 kanal</li>
+            <li>GAP &rarr; Dropout 0.4 &rarr; Dense 256 (ReLU) &rarr; Softmax 7</li>
+            <li>Waktu epoch 4–10&times; lebih lama karena Conv3D 1280 kanal</li>
+          </ul>
+        </div>
+        <div class="card arch-card arch-proposed">
+          <span class="badge badge-success">Model 3 — Proposed</span>
+          <h3>ConvNeXt-Tiny + Soft Attention</h3>
+          <p class="muted small">27,94 Juta Parameter &bull; Feature map 7&times;7&times;768</p>
+          <ul class="arch-list">
+            <li>Konvolusi depthwise 7&times;7, GELU, LayerNorm</li>
+            <li>Soft Attention 16-head pada 768 kanal &rarr; Concat 1536</li>
+            <li>GAP &rarr; LayerNorm &rarr; Dropout 0.4 &rarr; Softmax 7</li>
+            <li>Terbaik di S2: Macro-AUC <strong>0.9591</strong>, Val F1 <strong>0.7358</strong></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Contoh Dataset HAM10000 (Original vs DullRazor + CLAHE) &amp; Grad-CAM Proposed Model</h2>
+        </div>
+        <div class="two-col-grid">
+          <figure class="artifact-fig">
+            <img src="/results-assets/contoh_dataset.png" alt="Contoh Dataset HAM10000 Original vs Hair Removal CLAHE" class="zoomable" />
+            <figcaption>Baris atas: citra dermoskopi asli per kelas. Baris bawah: hasil Hair Removal (DullRazor) + CLAHE.</figcaption>
+          </figure>
+          <figure class="artifact-fig">
+            <img src="/results-assets/gradcam_s2_m3.png" alt="Visualisasi Grad-CAM Model s2_m3" class="zoomable" />
+            <figcaption>Peta Grad-CAM Proposed Model (s2_m3): contoh prediksi benar dan salah untuk setiap kelas.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Image Lightbox -->
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+    <button class="lightbox-close" id="lightboxClose" aria-label="Tutup">&times;</button>
+    <img id="lightboxImg" alt="Preview diperbesar" />
+    <div id="lightboxCaption" class="lightbox-caption"></div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
