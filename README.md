@@ -48,11 +48,28 @@ cd pembelajaran-mesin-demo-final-project-
 pip install -r requirements.txt
 ```
 
-### 2. Jalankan Server
+### 2. Jalankan Server Lokal (FastAPI atau Streamlit)
 ```bash
+# Opsi A — FastAPI Web Server (lokal):
 python run.py
+# Buka: http://127.0.0.1:8000
+
+# Opsi B — Streamlit Server (identik dengan Streamlit Cloud):
+streamlit run streamlit_app.py
 ```
-Buka browser dan kunjungi: **http://127.0.0.1:8000**
+
+---
+
+## Deploy ke Streamlit Community Cloud (`share.streamlit.io`)
+Proyek ini sudah dilengkapi `streamlit_app.py` mandiri yang membungkus seluruh antarmuka web interaktif (termasuk **Auto Demo 01:45**, kamera **Auto-Zoom**, animasi **3D Flip**, dan **Split-Slider Grad-CAM**) serta **Mode Native Python Backend** tanpa memerlukan port tambahan:
+
+1. Push repository ke GitHub.
+2. Buka https://share.streamlit.io → klik **Create app**.
+3. Pilih repository ini, branch **`main`**, dan isi **Main file path** dengan:
+   ```text
+   streamlit_app.py
+   ```
+4. Klik **Deploy!** (Streamlit Cloud otomatis memasang `requirements.txt` dan membaca `.streamlit/config.toml`).
 
 ---
 

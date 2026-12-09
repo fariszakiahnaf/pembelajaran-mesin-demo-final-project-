@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 from pathlib import Path
 from typing import Any, Dict, List
 
 RESULTS_DIR = Path(__file__).resolve().parent.parent / "results"
+_VALID_RUN_RE = re.compile(r"^s[1-3]_m[1-3]$")
 
 SOTA_COMPARISON: List[Dict[str, Any]] = [
     {
@@ -145,8 +147,10 @@ def get_summary() -> List[Dict[str, Any]]:
 
 
 def get_run_detail(run_id: str) -> Dict[str, Any]:
-    run_dir = RESULTS_DIR / run_id
-    if not run_dir.exists() or not run_dir.is_dir():
+    if not _VALID_RUN_RE.match(run_id or ""):
+        raise FileNotFoundError(f"Experiment run '{run_id}' not found.")
+    run_dir = (RESULTS_DIR / run_id).resolve()
+    if RESULTS_DIR.resolve() not in run_dir.parents or not run_dir.is_dir():
         raise FileNotFoundError(f"Experiment run '{run_id}' not found.")
 
     metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))

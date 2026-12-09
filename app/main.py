@@ -10,12 +10,14 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from PIL import UnidentifiedImageError
 
 from .experiments import RESULTS_DIR, get_overview, get_run_detail, get_summary
 from .inference import CLASS_METADATA, get_engine_status, run_prediction
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB safety cap against OOM
 
 app = FastAPI(
     title="DermaScan AI — HAM10000 Skin Lesion Classification",
@@ -85,9 +87,11 @@ async def api_predict(
 ):
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="File harus berupa citra (JPG/PNG/WEBP).")
-    image_bytes = await file.read()
+    image_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
     if not image_bytes:
         raise HTTPException(status_code=400, detail="File gambar kosong.")
+    if len(image_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Ukuran file melebihi batas maksimal 10 MB.")
     try:
         return run_prediction(
             image_bytes=image_bytes,
@@ -95,5 +99,7 @@ async def api_predict(
             apply_preprocessing=apply_preprocessing,
             melanoma_threshold=max(0.05, min(0.95, float(melanoma_threshold))),
         )
+    except UnidentifiedImageError as exc:
+        raise HTTPException(status_code=400, detail="Format file gambar tidak valid atau rusak.") from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Gagal memproses citra: {exc}") from exc

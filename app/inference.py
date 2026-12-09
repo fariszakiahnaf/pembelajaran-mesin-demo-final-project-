@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import io
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -138,6 +139,7 @@ MODEL_REGISTRY: Dict[str, Dict[str, Any]] = {
 }
 
 _LOADED_MODELS: Dict[str, Any] = {}
+_INFER_LOCK = threading.Lock()
 
 
 def _array_to_base64_png(arr: np.ndarray) -> str:
@@ -313,18 +315,19 @@ def run_prediction(
     used_mode = "simulation"
 
     if TORCH_AVAILABLE and model_id in weights:
-        model, device = _load_pytorch_model(model_id, model_info["arch"], weights[model_id])
-        mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
-        std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
-        x = (rgb_224.astype(np.float32) / 255.0 - mean) / std
-        tensor = torch.from_numpy(x.transpose(2, 0, 1)).unsqueeze(0).to(device)
-        with torch.no_grad():
-            logits = model(tensor)
-            probs = torch.softmax(logits, dim=-1)[0].cpu().numpy()
-        top_idx = int(np.argmax(probs))
-        cam, probs = compute_gradcam(model, tensor, top_idx)
-        top_idx = int(np.argmax(probs))
-        used_mode = "pytorch"
+        with _INFER_LOCK:
+            model, device = _load_pytorch_model(model_id, model_info["arch"], weights[model_id])
+            mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+            std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+            x = (rgb_224.astype(np.float32) / 255.0 - mean) / std
+            tensor = torch.from_numpy(x.transpose(2, 0, 1)).unsqueeze(0).to(device)
+            with torch.no_grad():
+                logits = model(tensor)
+                probs = torch.softmax(logits, dim=-1)[0].cpu().numpy()
+            top_idx = int(np.argmax(probs))
+            cam, probs = compute_gradcam(model, tensor, top_idx)
+            top_idx = int(np.argmax(probs))
+            used_mode = "pytorch"
     else:
         probs, cam = _simulate_saliency_and_probs(rgb_224, model_id)
         top_idx = int(np.argmax(probs))
