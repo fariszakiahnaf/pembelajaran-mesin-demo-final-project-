@@ -1,6 +1,9 @@
 /* DermaScan AI — Interactive & Adaptive Frontend Controller */
 
+const TAB_ORDER = ["screening", "dashboard", "explorer", "research"];
+
 const state = {
+  activeTab: "screening",
   selectedFile: null,
   selectedPreviewUrl: null,
   lastPrediction: null,
@@ -18,11 +21,115 @@ const state = {
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
-/* ---------- Navigation ---------- */
-function switchTab(tabName) {
-  $$(".nav-tab, .top-link").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
-  $$(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
+/* ---------- Navigation & Choreographed Interface Transitions ---------- */
+function updateNavGlidePills() {
+  const configs = [
+    { nav: $("#topLinksNav"), pill: $("#topGlidePill"), itemSel: ".top-link.active" },
+    { nav: $("#windowTabsNav"), pill: $("#windowGlidePill"), itemSel: ".nav-tab.active" },
+  ];
+  configs.forEach(({ nav, pill, itemSel }) => {
+    if (!nav || !pill) return;
+    const activeBtn = nav.querySelector(itemSel);
+    if (!activeBtn || activeBtn.offsetWidth === 0) {
+      pill.style.opacity = "0";
+      nav.classList.remove("has-glide");
+      return;
+    }
+    nav.classList.add("has-glide");
+    pill.style.width = `${activeBtn.offsetWidth}px`;
+    pill.style.transform = `translateX(${activeBtn.offsetLeft}px)`;
+    pill.style.opacity = "1";
+  });
 }
+
+function animatePanelChildren(panel) {
+  if (!panel) return;
+  const targets = Array.from(
+    panel.querySelectorAll(".pane-sidebar, .pane-main, .kpi-card, .subcard, .arch-card")
+  );
+  targets.forEach((el, idx) => {
+    el.classList.remove("stagger-reveal");
+    el.style.setProperty("--stagger-delay", `${Math.min(idx * 45, 270)}ms`);
+  });
+  void panel.offsetWidth;
+  targets.forEach((el) => el.classList.add("stagger-reveal"));
+}
+
+function triggerCardFlip(el, axis = "y") {
+  if (!el) return;
+  const cls = axis === "x" ? "card-flip-x" : "card-flip-y";
+  el.classList.remove("card-flip-x", "card-flip-y");
+  void el.offsetWidth;
+  el.classList.add(cls);
+}
+
+let tabFlipTimer = null;
+let tabCleanupTimer = null;
+
+function switchTab(tabName) {
+  if (!tabName) return Promise.resolve();
+  const prevTab = state.activeTab;
+  const prevIdx = TAB_ORDER.indexOf(prevTab);
+  const nextIdx = TAB_ORDER.indexOf(tabName);
+
+  $$(".nav-tab, .top-link").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
+  updateNavGlidePills();
+
+  if (prevTab === tabName) {
+    const curPanel = $(`#tab-${tabName}`);
+    if (curPanel && !curPanel.classList.contains("active")) {
+      curPanel.classList.add("active");
+    }
+    return Promise.resolve();
+  }
+
+  if (tabFlipTimer) clearTimeout(tabFlipTimer);
+  if (tabCleanupTimer) clearTimeout(tabCleanupTimer);
+
+  const goingRight = nextIdx >= prevIdx;
+  state.activeTab = tabName;
+
+  const outgoing = $(`#tab-${prevTab}`);
+  const incoming = $(`#tab-${tabName}`);
+
+  $$(".tab-panel").forEach((p) => {
+    if (p !== outgoing && p !== incoming) {
+      p.classList.remove("active", "flip-out-left", "flip-out-right", "flip-in-left", "flip-in-right");
+    }
+  });
+
+  if (!outgoing || !incoming) {
+    $$(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
+    return Promise.resolve();
+  }
+
+  outgoing.classList.remove("active", "flip-in-left", "flip-in-right", "flip-out-left", "flip-out-right");
+  void outgoing.offsetWidth;
+  outgoing.classList.add(goingRight ? "flip-out-left" : "flip-out-right");
+
+  return new Promise((resolve) => {
+    tabFlipTimer = setTimeout(() => {
+      outgoing.classList.remove("flip-out-left", "flip-out-right", "active");
+
+      incoming.classList.remove("flip-out-left", "flip-out-right", "flip-in-left", "flip-in-right");
+      void incoming.offsetWidth;
+      incoming.classList.add("active", goingRight ? "flip-in-right" : "flip-in-left");
+      animatePanelChildren(incoming);
+
+      if (tabName === "dashboard" && state.experiments.length) {
+        renderExperimentsChart();
+      }
+
+      tabCleanupTimer = setTimeout(() => {
+        incoming.classList.remove("flip-in-left", "flip-in-right");
+      }, 440);
+
+      resolve();
+    }, 180);
+  });
+}
+
+window.addEventListener("resize", () => requestAnimationFrame(updateNavGlidePills));
 
 $$(".nav-tab, .top-link").forEach((btn) => {
   btn.addEventListener("click", () => switchTab(btn.dataset.tab));
@@ -40,9 +147,9 @@ $("#heroQuickUploadBtn")?.addEventListener("click", () => {
 });
 
 $("#heroSampleBtn")?.addEventListener("click", async () => {
-  switchTab("screening");
+  await switchTab("screening");
   $("#workspace").scrollIntoView({ behavior: "smooth" });
-  const file = await generateSyntheticSample("mel");
+  const file = await loadSampleImage("mel");
   setSelectedFile(file);
   await runPrediction();
 });
@@ -59,7 +166,14 @@ $("#lightbox").addEventListener("click", (e) => {
   if (e.target.id === "lightbox") $("#lightbox").classList.add("hidden");
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") $("#lightbox").classList.add("hidden");
+  if (e.key === "Escape") {
+    const lb = $("#lightbox");
+    if (lb && !lb.classList.contains("hidden")) {
+      lb.classList.add("hidden");
+    } else if (typeof demoState !== "undefined" && (demoState.running || demoState.finished)) {
+      stopAutoDemo();
+    }
+  }
 });
 
 document.addEventListener("click", (e) => {
@@ -139,6 +253,21 @@ function generateSyntheticSample(kind) {
   });
 }
 
+async function loadSampleImage(kind = "mel") {
+  if (kind === "mel") {
+    try {
+      const res = await fetch("/static/sample-lesion.jpg", { cache: "no-cache" });
+      if (res.ok) {
+        const blob = await res.blob();
+        return new File([blob], "contoh_lesi_berpigmen.jpg", { type: blob.type || "image/jpeg" });
+      }
+    } catch (_) {
+      // Fallback to synthetic generator if fetch fails
+    }
+  }
+  return generateSyntheticSample(kind);
+}
+
 /* ---------- Live Input Image Preview ---------- */
 const dropzone = $("#dropzone");
 const imageInput = $("#imageInput");
@@ -160,6 +289,7 @@ function setSelectedFile(file) {
 
   dropzone.classList.add("hidden");
   inputPreviewCard.classList.remove("hidden");
+  triggerCardFlip(inputPreviewCard, "y");
   predictBtn.disabled = false;
 
   if (!state.lastPrediction) {
@@ -199,7 +329,7 @@ dropzone.addEventListener("drop", (e) => {
 
 $$("[data-sample]").forEach((btn) => {
   btn.addEventListener("click", async () => {
-    const file = await generateSyntheticSample(btn.dataset.sample);
+    const file = await loadSampleImage(btn.dataset.sample);
     setSelectedFile(file);
     await runPrediction();
   });
@@ -309,7 +439,10 @@ $("#clearHistoryBtn").addEventListener("click", () => {
 /* ---------- Render Prediction & Interactive Stage ---------- */
 function renderPrediction(data) {
   $("#emptyResultState").classList.add("hidden");
-  $("#resultContent").classList.remove("hidden");
+  const resEl = $("#resultContent");
+  resEl.classList.remove("hidden", "result-animate-in");
+  void resEl.offsetWidth;
+  resEl.classList.add("result-animate-in");
 
   const modeLabel = data.mode === "pytorch" ? "PyTorch Real-Time" : "Mode Simulasi";
   $("#inferMeta").textContent = `${modeLabel} • ${data.inference_ms} ms • ${data.preprocessing_backend}`;
@@ -340,7 +473,7 @@ function renderPrediction(data) {
   $("#thumbMask").src = data.images.hair_mask;
   $("#thumbGradcam").src = data.images.gradcam_overlay;
 
-  // Render 7-class probability bars
+  // Render 7-class probability bars with smooth animated fill
   $("#probBars").innerHTML = data.predictions
     .map(
       (p) => `
@@ -350,11 +483,17 @@ function renderPrediction(data) {
           <span class="mono-val">${p.percentage.toFixed(2)}%</span>
         </div>
         <div class="prob-track">
-          <div class="prob-fill" style="width:${Math.max(p.percentage, 1.4)}%; background:${p.color};"></div>
+          <div class="prob-fill" data-target-w="${Math.max(p.percentage, 1.4)}" style="width:0%; background:${p.color};"></div>
         </div>
       </div>`
     )
     .join("");
+
+  requestAnimationFrame(() => {
+    $$("#probBars .prob-fill").forEach((bar) => {
+      bar.style.width = `${bar.dataset.targetW}%`;
+    });
+  });
 
   updateVisualStage();
 }
@@ -372,10 +511,27 @@ function setZoom(level) {
   $$(".zoom-btn[data-zoom]").forEach((b) => b.classList.toggle("active", Number(b.dataset.zoom) === level));
 }
 
+let stageFlipSwapTimer = null;
+
 function setActiveView(view) {
+  const changed = state.activeView !== view;
   state.activeView = view;
   $$(".vtab").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   $$(".film-item").forEach((f) => f.classList.toggle("active", f.dataset.view === view));
+
+  if (changed && state.lastPrediction) {
+    const stage = $("#imageStage");
+    if (stageFlipSwapTimer) clearTimeout(stageFlipSwapTimer);
+    if (stage) {
+      stage.classList.remove("stage-switching");
+      void stage.offsetWidth;
+      stage.classList.add("stage-switching");
+      stageFlipSwapTimer = setTimeout(() => {
+        updateVisualStage();
+      }, 135);
+      return;
+    }
+  }
   updateVisualStage();
 }
 
@@ -594,9 +750,10 @@ function renderExperimentsChart() {
       const bh = padT + plotH - by;
       const isProposed = runId === "s2_m3";
 
+      const barDelay = (si * 3 + mi) * 36;
       svg += `
         <g class="bar-group" data-run="${runId}" style="cursor:pointer;">
-          <rect x="${bx}" y="${by}" width="${barW}" height="${bh}" rx="6" fill="${modelColors[m]}" opacity="${isProposed ? "1" : "0.88"}"
+          <rect class="svg-bar-anim" style="--bar-delay:${barDelay}ms" x="${bx}" y="${by}" width="${barW}" height="${bh}" rx="6" fill="${modelColors[m]}" opacity="${isProposed ? "1" : "0.88"}"
                 stroke="${isProposed ? "#0f172a" : "none"}" stroke-width="${isProposed ? "1.5" : "0"}">
             <title>${runId}: ${(val * 100).toFixed(2)}% (klik untuk detail)</title>
           </rect>
@@ -623,21 +780,26 @@ function renderExperimentsChart() {
 
 $$("#metricSwitcher .btn-chip").forEach((btn) => {
   btn.addEventListener("click", () => {
+    const changed = state.activeMetric !== btn.dataset.metric;
     $$("#metricSwitcher .btn-chip").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     state.activeMetric = btn.dataset.metric;
     renderExperimentsChart();
+    if (changed) {
+      triggerCardFlip($("#experimentsChart"), "x");
+    }
   });
 });
 
 /* ---------- Run Explorer ---------- */
-function openRunInExplorer(runId) {
+async function openRunInExplorer(runId) {
   $("#runSelect").value = runId;
-  loadRunDetail(runId);
-  switchTab("explorer");
+  await switchTab("explorer");
+  await loadRunDetail(runId, true);
 }
 
-async function loadRunDetail(runId) {
+async function loadRunDetail(runId, animateFlip = false) {
+  const changed = state.currentRunId !== runId || animateFlip;
   state.currentRunId = runId;
   const res = await fetch(`/api/experiments/${runId}`);
   if (!res.ok) return;
@@ -680,7 +842,8 @@ async function loadRunDetail(runId) {
         ? `rgba(185, 28, 28, ${0.08 + 0.65 * ratio})`
         : `#f8faf9`;
       const textCol = ratio > 0.45 ? "#ffffff" : "#1e293b";
-      cmHtml += `<td style="background:${bg}; color:${textCol};" title="Aktual ${labels[ri]} → Prediksi ${labels[ci]}: ${val} (${(ratio * 100).toFixed(1)}%)">${val}</td>`;
+      const cellDelay = (ri + ci) * 16;
+      cmHtml += `<td class="cm-cell-anim" style="background:${bg}; color:${textCol}; --cell-delay:${cellDelay}ms;" title="Aktual ${labels[ri]} → Prediksi ${labels[ci]}: ${val} (${(ratio * 100).toFixed(1)}%)">${val}</td>`;
     });
     cmHtml += `</tr>`;
   });
@@ -719,9 +882,14 @@ async function loadRunDetail(runId) {
       <figcaption>Kurva ROC One-vs-Rest 7 Kelas (${runId})</figcaption>
     </figure>
   `;
+
+  if (changed) {
+    triggerCardFlip($("#cmHeatmap")?.closest(".subcard"), "y");
+    triggerCardFlip($("#perClassTable")?.closest(".subcard"), "y");
+  }
 }
 
-$("#runSelect").addEventListener("change", (e) => loadRunDetail(e.target.value));
+$("#runSelect").addEventListener("change", (e) => loadRunDetail(e.target.value, true));
 
 /* ---------- Bootstrap App ---------- */
 async function init() {
@@ -759,6 +927,861 @@ async function init() {
 
   renderDashboard();
   await loadRunDetail(runSelect.value);
+  requestAnimationFrame(updateNavGlidePills);
+
+  initAutoDemo();
+  if (new URLSearchParams(window.location.search).get("autodemo") === "1") {
+    setTimeout(() => startAutoDemo(0), 500);
+  }
+}
+
+/* =========================================================================
+   AUTO DEMO ORCHESTRATOR — 4-Bab Structured Demo (105s / 01:45 < 01:50 Max)
+   Includes Smooth Camera Focus Zoom-In & 3D Interface Flip Choreography
+   ========================================================================= */
+const DEMO_ABORT = Symbol("DEMO_ABORT");
+
+const demoState = {
+  running: false,
+  paused: false,
+  finished: false,
+  token: 0,
+  stepIndex: 0,
+  stepElapsedMs: 0,
+};
+
+const cameraState = {
+  enabled: true,
+  scale: 1,
+  tx: 0,
+  ty: 0,
+};
+
+function formatMMSS(ms) {
+  const totalSec = Math.max(0, Math.round(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function clearDemoSpotlights() {
+  $$(".demo-spotlight").forEach((el) => el.classList.remove("demo-spotlight"));
+}
+
+function resolveElements(items) {
+  const out = [];
+  items.flat().forEach((item) => {
+    if (!item) return;
+    const el = typeof item === "string" ? $(item) : item;
+    if (el) out.push(el);
+  });
+  return out;
+}
+
+function setDemoSpotlight(...elementsOrSelectors) {
+  clearDemoSpotlights();
+  resolveElements(elementsOrSelectors).forEach((el) => el.classList.add("demo-spotlight"));
+}
+
+function getUsableViewport() {
+  const top = 72;
+  const bottom = Math.max(top + 240, window.innerHeight - 122);
+  const h = bottom - top;
+  const w = Math.max(300, window.innerWidth - 48);
+  return {
+    top,
+    bottom,
+    w,
+    h,
+    cx: window.innerWidth / 2,
+    cy: top + h / 2,
+  };
+}
+
+function getElementsDocUnionBox(els) {
+  const S = cameraState.scale || 1;
+  const tx = cameraState.tx || 0;
+  const ty = cameraState.ty || 0;
+  const sy = window.scrollY;
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  els.forEach((el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return;
+    const x = (r.left - tx) / S;
+    const y = (r.top + sy - ty) / S;
+    const w = r.width / S;
+    const h = r.height / S;
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x + w);
+    maxY = Math.max(maxY, y + h);
+  });
+
+  if (!Number.isFinite(minX)) return null;
+  const w = Math.max(1, maxX - minX);
+  const h = Math.max(1, maxY - minY);
+  return { x: minX, y: minY, w, h, cx: minX + w / 2, cy: minY + h / 2 };
+}
+
+function applyCameraTransform(scale, tx, ty) {
+  const stage = $("#demoCameraStage");
+  cameraState.scale = scale;
+  cameraState.tx = tx;
+  cameraState.ty = ty;
+  if (!stage) return;
+
+  if (Math.abs(scale - 1) < 0.002 && Math.abs(tx) < 0.5 && Math.abs(ty) < 0.5) {
+    cameraState.scale = 1;
+    cameraState.tx = 0;
+    cameraState.ty = 0;
+    stage.style.transform = "";
+    document.body.classList.remove("autodemo-zooming");
+  } else {
+    document.body.classList.add("autodemo-zooming");
+    stage.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+  }
+}
+
+function resetDemoCameraInstant() {
+  applyCameraTransform(1, 0, 0);
+}
+
+function animateCameraToTarget(targets, { zoom = 1.24, durationMs = 620, token, countTime = true } = {}) {
+  const els = resolveElements([targets]);
+  const box = els.length ? getElementsDocUnionBox(els) : null;
+  const vp = getUsableViewport();
+  const stageEl = $("#demoCameraStage");
+  const unzoomedDocH = stageEl ? stageEl.offsetHeight : document.documentElement.scrollHeight;
+  const maxScroll = Math.max(0, unzoomedDocH - window.innerHeight);
+
+  const startScale = cameraState.scale;
+  const startTx = cameraState.tx;
+  const startTy = cameraState.ty;
+  const startScroll = window.scrollY;
+
+  const startCx = (vp.cx - startTx) / startScale;
+  const startCy = (vp.cy + startScroll - startTy) / startScale;
+
+  let targetScale = 1;
+  let targetScroll = startScroll;
+  let targetCx = window.innerWidth / 2;
+  let targetCy = startScroll + vp.cy;
+
+  if (box) {
+    targetScroll = Math.max(0, Math.min(maxScroll, box.cy - vp.cy));
+    if (cameraState.enabled && zoom > 1.01) {
+      const isWide = box.w > vp.w * 0.76;
+      const fitW = (vp.w * (isWide ? 1.05 : 0.90)) / box.w;
+      const fitH = (vp.h * 0.88) / box.h;
+      const minDesired = isWide ? 1.13 : 1.16;
+      targetScale = Math.max(1.0, Math.min(zoom, Math.max(minDesired, Math.min(zoom, fitW)), fitH));
+      if (targetScale > 1.02) {
+        targetCx = box.cx;
+        targetCy = box.cy;
+      } else {
+        targetScale = 1;
+        targetCx = window.innerWidth / 2;
+        targetCy = targetScroll + vp.cy;
+      }
+    } else {
+      targetScale = 1;
+      targetCx = window.innerWidth / 2;
+      targetCy = targetScroll + vp.cy;
+    }
+  } else {
+    targetScale = 1;
+    targetCx = window.innerWidth / 2;
+    targetCy = targetScroll + vp.cy;
+  }
+
+  if (durationMs <= 0) {
+    window.scrollTo(0, targetScroll);
+    const tx = targetScale === 1 ? 0 : vp.cx - targetCx * targetScale;
+    const ty = targetScale === 1 ? 0 : vp.cy + targetScroll - targetCy * targetScale;
+    applyCameraTransform(targetScale, tx, ty);
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve, reject) => {
+    let elapsed = 0;
+    let lastTick = performance.now();
+
+    function frame(now) {
+      if (token !== undefined && demoState.token !== token) {
+        reject(DEMO_ABORT);
+        return;
+      }
+      const dt = now - lastTick;
+      lastTick = now;
+
+      if (!demoState.paused || !countTime) {
+        const consumed = Math.min(durationMs - elapsed, dt);
+        elapsed += consumed;
+        if (countTime) {
+          demoState.stepElapsedMs += consumed;
+          updateDemoHudProgress();
+        }
+
+        const t = Math.min(1, elapsed / durationMs);
+        const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+        const curScale = startScale + (targetScale - startScale) * eased;
+        const curScroll = startScroll + (targetScroll - startScroll) * eased;
+        const curCx = startCx + (targetCx - startCx) * eased;
+        const curCy = startCy + (targetCy - startCy) * eased;
+
+        window.scrollTo(0, curScroll);
+        if (t >= 1 && Math.abs(targetScale - 1) < 0.002) {
+          applyCameraTransform(1, 0, 0);
+        } else {
+          const curTx = vp.cx - curCx * curScale;
+          const curTy = vp.cy + curScroll - curCy * curScale;
+          applyCameraTransform(curScale, curTx, curTy);
+        }
+      }
+
+      if (elapsed >= durationMs) {
+        resolve();
+      } else {
+        requestAnimationFrame(frame);
+      }
+    }
+
+    requestAnimationFrame(frame);
+  });
+}
+
+function hideDemoCursor() {
+  const cur = $("#demoCursor");
+  if (cur) cur.classList.add("hidden");
+}
+
+async function demoPointAt(selectorOrEl, { click = true, waitMs = 420, token } = {}) {
+  const el = typeof selectorOrEl === "string" ? $(selectorOrEl) : selectorOrEl;
+  const cur = $("#demoCursor");
+  if (!el || !cur) return;
+
+  const rect = el.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return;
+
+  const cx = Math.min(window.innerWidth - 28, Math.max(16, rect.left + rect.width * 0.52));
+  const cy = Math.min(window.innerHeight - 122, Math.max(16, rect.top + rect.height * 0.54));
+
+  cur.classList.remove("hidden", "clicking");
+  cur.style.transform = `translate3d(${cx.toFixed(1)}px, ${cy.toFixed(1)}px, 0)`;
+
+  if (waitMs > 0) {
+    await demoWait(waitMs, token);
+  }
+  if (click) {
+    cur.classList.remove("clicking");
+    void cur.offsetWidth;
+    cur.classList.add("clicking");
+  }
+}
+
+const DEMO_STEPS = [
+  /* ==================== BAB I: PENGANTAR & METODOLOGI ==================== */
+  {
+    phase: "Bab I • Pengantar",
+    title: "Konteks Riset HAM10000 & Disclaimer Medis",
+    durationMs: 9000,
+    caption:
+      "Prototipe riset klasifikasi 7 kelas lesi kulit HAM10000 (Informatika UMM). Fokus awal pada etika: sistem ini studi komputasi skrining awal, bukan pengganti diagnosis dokter.",
+    run: async (ctx) => {
+      $("#lightbox").classList.add("hidden");
+      await switchTab("screening");
+      await ctx.focus(".hero-section", { zoom: 1.12, ms: 560, spotlight: true });
+      await ctx.wait(3100);
+
+      await ctx.focus("#disclaimerBanner", { zoom: 1.2, ms: 680, spotlight: true });
+      await demoPointAt("#disclaimerBanner", { click: false, waitMs: 440, token: ctx.token });
+      await ctx.waitRemaining();
+    },
+  },
+  {
+    phase: "Bab I • Metodologi",
+    title: "Protokol Split Tingkat Lesi & 3 Arsitektur Model",
+    durationMs: 11000,
+    caption:
+      "Mencegah kebocoran data lewat split berstrata 7.470 lesi unik (70/15/15), serta membandingkan M1 EfficientNet-B0, M2 + Soft Attention, dan M3 ConvNeXt-Tiny + Soft Attention.",
+    run: async (ctx) => {
+      await ctx.flipToTab("research");
+
+      const splitCard = $("#splitTable")?.closest(".subcard");
+      await ctx.focus(splitCard, { zoom: 1.26, ms: 640, spotlight: true });
+      await demoPointAt(splitCard, { click: false, waitMs: 420, token: ctx.token });
+      await ctx.wait(3100);
+
+      await ctx.focus(".arch-proposed", { zoom: 1.32, ms: 680, spotlight: true });
+      await demoPointAt(".arch-proposed", { click: false, waitMs: 420, token: ctx.token });
+      await ctx.waitRemaining();
+    },
+  },
+
+  /* ==================== BAB II: EVALUASI 9 EKSPERIMEN ==================== */
+  {
+    phase: "Bab II • Evaluasi",
+    title: "Dashboard 9 Eksperimen & Grafik S1–S3 × M1–M3",
+    durationMs: 11000,
+    caption:
+      "Evaluasi pada 1.502 citra uji: Proposed Model s2_m3 meraih Val Macro-F1 73,58%, Test Macro-F1 71,79%, dan Macro-AUC 0,9591. Klik metrik memutar tampilan grafik secara interaktif.",
+    run: async (ctx) => {
+      await ctx.flipToTab("dashboard");
+
+      await ctx.focus("#kpiGrid", { zoom: 1.18, ms: 620, spotlight: true });
+      await ctx.wait(2800);
+
+      const chartCard = $("#experimentsChart")?.closest(".subcard");
+      await ctx.focus(chartCard, { zoom: 1.18, ms: 640, spotlight: true });
+
+      const aucBtn = $('#metricSwitcher .btn-chip[data-metric="test_macro_auc"]');
+      if (aucBtn) {
+        await demoPointAt(aucBtn, { click: true, waitMs: 450, token: ctx.token });
+        aucBtn.click();
+        await ctx.wait(2100);
+      }
+      const f1Btn = $('#metricSwitcher .btn-chip[data-metric="test_macro_f1"]');
+      if (f1Btn) {
+        await demoPointAt(f1Btn, { click: true, waitMs: 450, token: ctx.token });
+        f1Btn.click();
+      }
+      await ctx.waitRemaining();
+    },
+  },
+  {
+    phase: "Bab II • Evaluasi",
+    title: "Tabel Ringkasan 9 Run, Uji Ablasi Bootstrap & SOTA",
+    durationMs: 10000,
+    caption:
+      "Menyorot baris Proposed s2_m3 pada summary.csv, hasil signifikansi Paired Lesion-Level Bootstrap (2.000 resamples, 95% CI), serta perbandingan literatur HAM10000.",
+    run: async (ctx) => {
+      if (state.activeTab !== "dashboard") await switchTab("dashboard");
+
+      const summaryCard = $("#summaryTable")?.closest(".subcard");
+      await ctx.focus(summaryCard, { zoom: 1.18, ms: 620, spotlight: true });
+      const bestRow = $('#summaryTable tr[data-run="s2_m3"]');
+      if (bestRow) {
+        await demoPointAt(bestRow, { click: false, waitMs: 450, token: ctx.token });
+      }
+      await ctx.wait(3400);
+
+      const ablationCard = $("#ablationTable")?.closest(".subcard");
+      const sotaCard = $("#sotaTable")?.closest(".subcard");
+      await ctx.focus([ablationCard, sotaCard], { zoom: 1.16, ms: 640, spotlight: true });
+      await demoPointAt(ablationCard, { click: false, waitMs: 420, token: ctx.token });
+      await ctx.waitRemaining();
+    },
+  },
+  {
+    phase: "Bab II • Per-Kelas",
+    title: "Confusion Matrix 7×7, Per-Kelas & Kurva ROC",
+    durationMs: 12000,
+    caption:
+      "Analisis mendalam performa tiap kelas pada s2_m3, perbandingan flip cepat dengan Baseline s1_m1, serta kurva ROC One-vs-Rest 7 kelas.",
+    run: async (ctx) => {
+      await ctx.flipToTab("explorer");
+      $("#runSelect").value = "s2_m3";
+      await ctx.exec(() => loadRunDetail("s2_m3", false));
+
+      const cmCard = $("#cmHeatmap")?.closest(".subcard");
+      const pcCard = $("#perClassTable")?.closest(".subcard");
+      await ctx.focus(cmCard, { zoom: 1.26, ms: 620, spotlight: true });
+      setDemoSpotlight(cmCard, pcCard);
+      await ctx.wait(2500);
+
+      await ctx.focus(".explorer-head", { zoom: 1.14, ms: 520, spotlight: false });
+      await demoPointAt("#runSelect", { click: true, waitMs: 400, token: ctx.token });
+      $("#runSelect").value = "s1_m1";
+      await ctx.exec(() => loadRunDetail("s1_m1", true));
+      await ctx.focus([cmCard, pcCard], { zoom: 1.15, ms: 520, spotlight: true });
+      await ctx.wait(1700);
+
+      $("#runSelect").value = "s2_m3";
+      await ctx.exec(() => loadRunDetail("s2_m3", true));
+      await ctx.wait(900);
+
+      const galleryCard = $("#runGallery")?.closest(".subcard");
+      await ctx.focus(galleryCard, { zoom: 1.18, ms: 620, spotlight: true });
+      await ctx.waitRemaining();
+    },
+  },
+
+  /* ==================== BAB III: DEMO LIVE CITRA CONTOH ==================== */
+  {
+    phase: "Bab III • Demo Live",
+    title: "Input Citra Lesi Contoh & Klasifikasi 7 Kelas",
+    durationMs: 12000,
+    caption:
+      "Memasukkan citra lesi berpigmen contoh ke Proposed Model s2_m3, menampilkan Live Preview, lalu menyorot output estimasi tertinggi (MEL) & distribusi softmax 7 kelas.",
+    run: async (ctx) => {
+      await ctx.flipToTab("screening");
+      $("#modelSelect").value = "s2_m3";
+      $("#preprocToggle").checked = false;
+      $("#melThreshold").value = "35";
+      $("#melThresholdVal").textContent = "35%";
+
+      await ctx.focus(".pane-sidebar", { zoom: 1.24, ms: 620, spotlight: true });
+      await demoPointAt('[data-sample="mel"]', { click: true, waitMs: 460, token: ctx.token });
+
+      await ctx.exec(async () => {
+        const sampleFile = await loadSampleImage("mel");
+        ctx.checkAbort();
+        setSelectedFile(sampleFile);
+      });
+      await ctx.focus("#inputPreviewCard", { zoom: 1.32, ms: 560, spotlight: true });
+      await ctx.wait(1300);
+
+      await ctx.focus("#predictBtn", { zoom: 1.26, ms: 480, spotlight: false });
+      await demoPointAt("#predictBtn", { click: true, waitMs: 420, token: ctx.token });
+      await ctx.exec(() => runPrediction());
+
+      await ctx.focus("#topPredBox", { zoom: 1.28, ms: 640, spotlight: true });
+      await ctx.wait(2100);
+
+      await ctx.focus(".probs-panel", { zoom: 1.28, ms: 620, spotlight: true });
+      await ctx.waitRemaining();
+    },
+  },
+  {
+    phase: "Bab III • Demo Live",
+    title: "Visualisasi Grad-CAM Interaktif & Zoom Detail Lesi",
+    durationMs: 12000,
+    caption:
+      "Zoom fokus ke panggung inspeksi citra: menggeser Split-Slider (Asli vs Grad-CAM) untuk menginspeksi area pigmen gelap asimetris yang diaktivasi model, disertai pembesaran 1.5×–2×.",
+    run: async (ctx) => {
+      if (!state.lastPrediction) {
+        const sampleFile = await loadSampleImage("mel");
+        setSelectedFile(sampleFile);
+        await runPrediction();
+      }
+      ctx.checkAbort();
+      setActiveView("compare_cam");
+      setZoom(1);
+
+      await ctx.focus(".visual-panel", { zoom: 1.3, ms: 660, spotlight: true });
+      await demoPointAt("#imageStage", { click: false, waitMs: 400, token: ctx.token });
+
+      await ctx.tween(50, 14, 1700, (v) => setComparePosition(Math.round(v)));
+      await ctx.tween(14, 86, 2200, (v) => setComparePosition(Math.round(v)));
+      await ctx.tween(86, 48, 1200, (v) => setComparePosition(Math.round(v)));
+
+      await demoPointAt('.zoom-btn[data-zoom="1.5"]', { click: true, waitMs: 400, token: ctx.token });
+      setZoom(1.5);
+      await ctx.wait(1200);
+
+      await demoPointAt('.zoom-btn[data-zoom="2"]', { click: true, waitMs: 380, token: ctx.token });
+      setZoom(2);
+      await ctx.wait(1300);
+
+      setZoom(1);
+      await ctx.waitRemaining();
+    },
+  },
+  {
+    phase: "Bab III • Demo Live",
+    title: "Preprocessing DullRazor Hair Removal + CLAHE",
+    durationMs: 12000,
+    caption:
+      "Mengaktifkan DullRazor (Black-Hat 17×17 + Telea Inpainting) & CLAHE LAB, memutar tampilan ke perbandingan preprocessing serta peta deteksi artefak.",
+    run: async (ctx) => {
+      if (state.activeTab !== "screening") await switchTab("screening");
+      if (!state.selectedFile) {
+        const sampleFile = await loadSampleImage("mel");
+        setSelectedFile(sampleFile);
+      }
+
+      await ctx.focus(".toggle-row", { zoom: 1.34, ms: 620, spotlight: true });
+      await demoPointAt(".toggle-row .switch", { click: true, waitMs: 460, token: ctx.token });
+      $("#preprocToggle").checked = true;
+      await ctx.exec(() => runPrediction());
+
+      await ctx.focus(".visual-panel", { zoom: 1.3, ms: 640, spotlight: true });
+      await demoPointAt('.vtab[data-view="compare_preproc"]', { click: true, waitMs: 440, token: ctx.token });
+      setActiveView("compare_preproc");
+
+      await ctx.tween(50, 15, 1600, (v) => setComparePosition(Math.round(v)));
+      await ctx.tween(15, 86, 1900, (v) => setComparePosition(Math.round(v)));
+      await ctx.tween(86, 50, 1000, (v) => setComparePosition(Math.round(v)));
+
+      await demoPointAt('.vtab[data-view="hair_mask"]', { click: true, waitMs: 420, token: ctx.token });
+      setActiveView("hair_mask");
+      await ctx.wait(1900);
+
+      await demoPointAt('.vtab[data-view="compare_cam"]', { click: true, waitMs: 380, token: ctx.token });
+      setActiveView("compare_cam");
+      await ctx.waitRemaining();
+    },
+  },
+  {
+    phase: "Bab III • Demo Live",
+    title: "Kontrol Sensitivitas Ambang Skrining Melanoma",
+    durationMs: 9000,
+    caption:
+      "Menyesuaikan slider ambang melanoma secara langsung (35% → 75% → 35%) untuk memperlihatkan respons indikator peringatan skrining terhadap batas sensitivitas.",
+    run: async (ctx) => {
+      if (state.activeTab !== "screening") await switchTab("screening");
+
+      await ctx.focus([".controls-stack", "#melAlertBox"], { zoom: 1.2, ms: 620, spotlight: false });
+      setDemoSpotlight("#melAlertBox", ".controls-stack");
+      await demoPointAt("#melThreshold", { click: false, waitMs: 420, token: ctx.token });
+
+      await ctx.tween(35, 75, 1800, (v) => {
+        const rounded = Math.round(v / 5) * 5;
+        $("#melThreshold").value = String(rounded);
+        $("#melThresholdVal").textContent = `${rounded}%`;
+        if (state.lastPrediction) {
+          updateMelanomaAlert(state.lastPrediction.melanoma_screening.melanoma_probability, rounded / 100);
+        }
+      });
+
+      await ctx.focus("#melAlertBox", { zoom: 1.32, ms: 540, spotlight: true });
+      await ctx.wait(1400);
+
+      await ctx.tween(75, 35, 1600, (v) => {
+        const rounded = Math.round(v / 5) * 5;
+        $("#melThreshold").value = String(rounded);
+        $("#melThresholdVal").textContent = `${rounded}%`;
+        if (state.lastPrediction) {
+          updateMelanomaAlert(state.lastPrediction.melanoma_screening.melanoma_probability, rounded / 100);
+        }
+      });
+      await ctx.waitRemaining();
+    },
+  },
+
+  /* ==================== BAB IV: PENUTUP & RINGKASAN ==================== */
+  {
+    phase: "Bab IV • Penutup",
+    title: "Ringkasan Akhir & Pengingat Batas Non-Klinis",
+    durationMs: 7000,
+    caption:
+      "Demo selesai! DermaScan mengintegrasikan evaluasi 9 eksperimen bebas kebocoran (Macro-AUC 0,9591) dengan visualisasi Grad-CAM transparan sebagai prototipe akademik.",
+    run: async (ctx) => {
+      if (state.activeTab !== "screening") await switchTab("screening");
+      setActiveView("compare_cam");
+      hideDemoCursor();
+      await ctx.focus("#workspace", { zoom: 1.0, ms: 780, spotlight: false });
+      setDemoSpotlight("#disclaimerBanner", "#topPredBox");
+      await ctx.waitRemaining();
+    },
+  },
+];
+
+const DEMO_TOTAL_MS = DEMO_STEPS.reduce((acc, s) => acc + s.durationMs, 0); // 105,000 ms (01:45)
+
+function getCumulativeBeforeStep(idx) {
+  let sum = 0;
+  for (let i = 0; i < idx; i++) sum += DEMO_STEPS[i].durationMs;
+  return sum;
+}
+
+function updateDemoHudProgress() {
+  const step = DEMO_STEPS[demoState.stepIndex];
+  const baseMs = getCumulativeBeforeStep(demoState.stepIndex);
+  const clampedStepMs = step ? Math.min(step.durationMs, demoState.stepElapsedMs) : 0;
+  const currentMs = demoState.finished ? DEMO_TOTAL_MS : Math.min(DEMO_TOTAL_MS, baseMs + clampedStepMs);
+  const pct = (currentMs / DEMO_TOTAL_MS) * 100;
+
+  $("#demoProgressBar").style.width = `${pct.toFixed(2)}%`;
+  $("#demoTimerText").textContent = `${formatMMSS(currentMs)} / ${formatMMSS(DEMO_TOTAL_MS)}`;
+}
+
+function syncDemoButtonsState() {
+  const badge = $("#demoLiveBadge");
+  const stateLbl = $("#demoStateLabel");
+  const pauseBtn = $("#demoPauseBtn");
+  const topBtn = $("#topAutoDemoBtn");
+  const zoomBtn = $("#demoZoomToggleBtn");
+
+  if (zoomBtn) {
+    zoomBtn.classList.toggle("active", cameraState.enabled);
+    zoomBtn.innerHTML = `&#128269; Auto-Zoom: ${cameraState.enabled ? "ON" : "OFF"}`;
+  }
+
+  if (demoState.finished) {
+    badge.className = "autodemo-live-pill finished";
+    stateLbl.textContent = "SELESAI";
+    pauseBtn.innerHTML = "&#8635;";
+    pauseBtn.title = "Putar ulang Auto Demo";
+    topBtn?.classList.remove("is-running");
+  } else if (demoState.paused) {
+    badge.className = "autodemo-live-pill paused";
+    stateLbl.textContent = "DIJEDA";
+    pauseBtn.innerHTML = "&#9654;";
+    pauseBtn.title = "Lanjutkan Auto Demo";
+    topBtn?.classList.add("is-running");
+  } else if (demoState.running) {
+    badge.className = "autodemo-live-pill";
+    stateLbl.textContent = "AUTO DEMO";
+    pauseBtn.innerHTML = "&#10074;&#10074;";
+    pauseBtn.title = "Jeda Auto Demo";
+    topBtn?.classList.add("is-running");
+  } else {
+    topBtn?.classList.remove("is-running");
+  }
+}
+
+function demoWait(ms, token) {
+  if (ms <= 0) {
+    if (demoState.token !== token) throw DEMO_ABORT;
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    let remaining = ms;
+    let lastTick = performance.now();
+
+    function frame(now) {
+      if (demoState.token !== token) {
+        reject(DEMO_ABORT);
+        return;
+      }
+      const dt = now - lastTick;
+      lastTick = now;
+
+      if (!demoState.paused) {
+        const consumed = Math.min(remaining, dt);
+        remaining -= consumed;
+        demoState.stepElapsedMs += consumed;
+        updateDemoHudProgress();
+      }
+
+      if (remaining <= 0) {
+        resolve();
+      } else {
+        requestAnimationFrame(frame);
+      }
+    }
+
+    requestAnimationFrame(frame);
+  });
+}
+
+function demoTween(fromVal, toVal, durationMs, onUpdate, token) {
+  return new Promise((resolve, reject) => {
+    let elapsed = 0;
+    let lastTick = performance.now();
+
+    function frame(now) {
+      if (demoState.token !== token) {
+        reject(DEMO_ABORT);
+        return;
+      }
+      const dt = now - lastTick;
+      lastTick = now;
+
+      if (!demoState.paused) {
+        const consumed = Math.min(durationMs - elapsed, dt);
+        elapsed += consumed;
+        demoState.stepElapsedMs += consumed;
+        updateDemoHudProgress();
+
+        const t = Math.min(1, elapsed / durationMs);
+        const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        onUpdate(fromVal + (toVal - fromVal) * eased);
+      }
+
+      if (elapsed >= durationMs) {
+        resolve();
+      } else {
+        requestAnimationFrame(frame);
+      }
+    }
+
+    requestAnimationFrame(frame);
+  });
+}
+
+async function startAutoDemo(startIndex = 0) {
+  const token = ++demoState.token;
+  demoState.running = true;
+  demoState.paused = false;
+  demoState.finished = false;
+  demoState.stepIndex = Math.max(0, Math.min(DEMO_STEPS.length - 1, startIndex));
+
+  document.body.classList.add("autodemo-active");
+  $("#autoDemoHud").classList.remove("hidden");
+  syncDemoButtonsState();
+
+  try {
+    for (let idx = demoState.stepIndex; idx < DEMO_STEPS.length; idx++) {
+      if (demoState.token !== token) throw DEMO_ABORT;
+      const step = DEMO_STEPS[idx];
+      demoState.stepIndex = idx;
+      demoState.stepElapsedMs = 0;
+
+      const phaseEl = $("#demoPhaseTag");
+      if (phaseEl) phaseEl.textContent = step.phase;
+      $("#demoStepCounter").textContent = `Langkah ${idx + 1}/${DEMO_STEPS.length}`;
+      $("#demoStepTitle").textContent = step.title;
+      $("#demoStepCaption").textContent = step.caption;
+      updateDemoHudProgress();
+
+      const ctx = {
+        token,
+        checkAbort() {
+          if (demoState.token !== token) throw DEMO_ABORT;
+        },
+        async exec(asyncFn) {
+          const t0 = performance.now();
+          const res = await asyncFn();
+          if (demoState.token !== token) throw DEMO_ABORT;
+          const elapsed = Math.max(0, performance.now() - t0);
+          demoState.stepElapsedMs = Math.min(step.durationMs, demoState.stepElapsedMs + Math.min(elapsed, 1200));
+          updateDemoHudProgress();
+          return res;
+        },
+        async wait(ms) {
+          const left = Math.max(0, step.durationMs - demoState.stepElapsedMs);
+          await demoWait(Math.min(ms, left), token);
+        },
+        async tween(fromVal, toVal, ms, fn) {
+          const left = Math.max(120, step.durationMs - demoState.stepElapsedMs);
+          await demoTween(fromVal, toVal, Math.min(ms, left), fn, token);
+        },
+        async focus(targets, { zoom = 1.24, ms = 620, spotlight = true } = {}) {
+          if (spotlight) setDemoSpotlight(targets);
+          const left = Math.max(0, step.durationMs - demoState.stepElapsedMs);
+          await animateCameraToTarget(targets, {
+            zoom,
+            durationMs: Math.min(ms, left),
+            token,
+            countTime: true,
+          });
+        },
+        async flipToTab(tabName) {
+          if (state.activeTab === tabName) return;
+          // Frame the window tab bar cleanly at 1.0x so the full 3D Flip is visible
+          const leftBefore = Math.max(0, step.durationMs - demoState.stepElapsedMs);
+          await animateCameraToTarget(".window-bar", {
+            zoom: 1.0,
+            durationMs: Math.min(480, leftBefore),
+            token,
+            countTime: true,
+          });
+          const tabBtn = $(`.nav-tab[data-tab="${tabName}"]`);
+          if (tabBtn) {
+            await demoPointAt(tabBtn, { click: true, waitMs: 380, token });
+          }
+          await ctx.exec(() => switchTab(tabName));
+          // Let the 3D flip-in animation settle cleanly before zooming into child cards
+          await ctx.wait(420);
+        },
+        async waitRemaining() {
+          const left = Math.max(0, step.durationMs - demoState.stepElapsedMs);
+          if (left > 0) await demoWait(left, token);
+          demoState.stepElapsedMs = step.durationMs;
+          updateDemoHudProgress();
+        },
+      };
+
+      await step.run(ctx);
+    }
+
+    if (demoState.token === token) {
+      demoState.running = false;
+      demoState.paused = false;
+      demoState.finished = true;
+      await animateCameraToTarget("#workspace", { zoom: 1.0, durationMs: 450, countTime: false }).catch(() => {});
+      resetDemoCameraInstant();
+      clearDemoSpotlights();
+      hideDemoCursor();
+      updateDemoHudProgress();
+      syncDemoButtonsState();
+    }
+  } catch (err) {
+    if (err !== DEMO_ABORT) {
+      console.error("Auto Demo error:", err);
+      stopAutoDemo();
+    }
+  }
+}
+
+function stopAutoDemo() {
+  demoState.token++;
+  demoState.running = false;
+  demoState.paused = false;
+  demoState.finished = false;
+  resetDemoCameraInstant();
+  clearDemoSpotlights();
+  hideDemoCursor();
+  $("#lightbox").classList.add("hidden");
+  $("#autoDemoHud").classList.add("hidden");
+  document.body.classList.remove("autodemo-active");
+  syncDemoButtonsState();
+}
+
+function togglePauseAutoDemo() {
+  if (demoState.finished) {
+    startAutoDemo(0);
+    return;
+  }
+  if (!demoState.running) {
+    startAutoDemo(0);
+    return;
+  }
+  demoState.paused = !demoState.paused;
+  syncDemoButtonsState();
+}
+
+function initAutoDemo() {
+  const dotsWrap = $("#demoChapterDots");
+  if (dotsWrap) {
+    dotsWrap.innerHTML = DEMO_STEPS.map(
+      (s, idx) =>
+        `<button type="button" class="autodemo-chapter-tick" data-step="${idx}" title="${s.phase} — Langkah ${idx + 1}: ${s.title}" aria-label="Lompat ke langkah ${idx + 1}"></button>`
+    ).join("");
+    dotsWrap.querySelectorAll(".autodemo-chapter-tick").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $("#lightbox").classList.add("hidden");
+        startAutoDemo(Number(btn.dataset.step));
+      });
+    });
+  }
+
+  ["#heroAutoDemoBtn", "#topAutoDemoBtn", "#windowAutoDemoBtn"].forEach((sel) => {
+    $(sel)?.addEventListener("click", () => {
+      if (demoState.running && !demoState.paused) {
+        togglePauseAutoDemo();
+      } else {
+        startAutoDemo(0);
+      }
+    });
+  });
+
+  $("#demoZoomToggleBtn")?.addEventListener("click", () => {
+    cameraState.enabled = !cameraState.enabled;
+    syncDemoButtonsState();
+    if (!cameraState.enabled) {
+      animateCameraToTarget("#workspace", { zoom: 1.0, durationMs: 360, countTime: false }).catch(() => {});
+    } else if (demoState.running) {
+      const activeSpots = $$(".demo-spotlight");
+      if (activeSpots.length) {
+        animateCameraToTarget(activeSpots, { zoom: 1.22, durationMs: 420, countTime: false }).catch(() => {});
+      }
+    }
+  });
+
+  $("#demoPauseBtn")?.addEventListener("click", togglePauseAutoDemo);
+  $("#demoStopBtn")?.addEventListener("click", stopAutoDemo);
+  $("#demoPrevBtn")?.addEventListener("click", () => {
+    const target = Math.max(0, demoState.stepIndex - 1);
+    $("#lightbox").classList.add("hidden");
+    startAutoDemo(target);
+  });
+  $("#demoNextBtn")?.addEventListener("click", () => {
+    $("#lightbox").classList.add("hidden");
+    if (demoState.stepIndex + 1 < DEMO_STEPS.length) {
+      startAutoDemo(demoState.stepIndex + 1);
+    } else {
+      stopAutoDemo();
+    }
+  });
 }
 
 init().catch((err) => console.error("Init error:", err));

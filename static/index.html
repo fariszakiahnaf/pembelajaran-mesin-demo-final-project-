@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
+  <!-- Camera Rig Wrapper for Auto-Demo Smooth Focus Zoom-In -->
+  <div id="demoCameraStage" class="demo-camera-stage">
   <!-- Soft Atmospheric Top Backdrop (Obvious-inspired) -->
   <div class="atmosphere-shell">
     <div class="hero-bg-art" aria-hidden="true"></div>
@@ -28,7 +30,8 @@
           <span class="brand-title">DermaScan</span>
         </a>
 
-        <nav class="top-links" aria-label="Navigasi Utama">
+        <nav class="top-links" id="topLinksNav" aria-label="Navigasi Utama">
+          <span class="nav-glide-pill" id="topGlidePill" aria-hidden="true"></span>
           <button class="top-link active" data-tab="screening">Skrining</button>
           <button class="top-link" data-tab="dashboard">9 Eksperimen</button>
           <button class="top-link" data-tab="explorer">Detail Run</button>
@@ -40,6 +43,10 @@
             <span class="status-dot"></span>
             <span id="engineStatusText">Memuat...</span>
           </div>
+          <button type="button" class="btn-pill-demo" id="topAutoDemoBtn" title="Putar presentasi otomatis (&lt; 1 menit 50 detik)">
+            <span class="demo-play-dot" aria-hidden="true">&#9654;</span>
+            <span>Auto Demo</span>
+          </button>
           <button type="button" class="btn-pill-cta" id="heroQuickUploadBtn">Unggah Citra</button>
         </div>
       </div>
@@ -55,8 +62,12 @@
         dan peta aktivasi <strong>Grad-CAM</strong> sebagai studi komputasi.
       </p>
       <div class="hero-cta-row">
-        <button type="button" class="btn-hero-green" id="heroStartBtn">Mulai Eksplorasi</button>
-        <button type="button" class="btn-hero-subtle" id="heroSampleBtn">Coba Sampel Simulasi</button>
+        <button type="button" class="btn-hero-green" id="heroAutoDemoBtn">
+          <span class="btn-play-icon" aria-hidden="true">&#9654;</span>
+          Jalankan Auto Demo (1:45)
+        </button>
+        <button type="button" class="btn-hero-subtle" id="heroStartBtn">Mulai Eksplorasi</button>
+        <button type="button" class="btn-hero-subtle" id="heroSampleBtn">Coba Citra Contoh</button>
       </div>
     </section>
 
@@ -84,9 +95,13 @@
             <span class="window-dot"></span>
             <span class="window-project-name">HAM10000 Dermoscopy Studio</span>
             <span class="window-pill-tag">Proposed: s2_m3 &bull; AUC 0.9591</span>
+            <button type="button" class="window-demo-chip" id="windowAutoDemoBtn" title="Putar Auto Demo interaktif">
+              &#9654; Auto Demo
+            </button>
           </div>
 
-          <div class="window-tabs" role="tablist" aria-label="Tab Workspace">
+          <div class="window-tabs" id="windowTabsNav" role="tablist" aria-label="Tab Workspace">
+            <span class="nav-glide-pill window-glide-pill" id="windowGlidePill" aria-hidden="true"></span>
             <button class="nav-tab active" data-tab="screening" role="tab">Skrining &amp; Grad-CAM</button>
             <button class="nav-tab" data-tab="dashboard" role="tab">Dashboard 9 Eksperimen</button>
             <button class="nav-tab" data-tab="explorer" role="tab">Detail Run &amp; Per-Kelas</button>
@@ -95,13 +110,16 @@
         </div>
 
         <!-- Prominent Medical & Model Limitation Disclaimer Banner -->
-        <div class="clinical-disclaimer-banner" role="note">
+        <div class="clinical-disclaimer-banner" id="disclaimerBanner" role="note">
           <div class="disclaimer-icon" aria-hidden="true">&#9888;</div>
           <div class="disclaimer-body">
             <strong>Disclaimer Penting — Bukan Pengganti Analisis Dokter:</strong>
             Model ini merupakan <strong>prototipe akademik</strong> (Test Accuracy 82,62%, Macro-F1 0,7179 pada dataset HAM10000) dan <strong>tidak setara dengan pemeriksaan dokter spesialis kulit (dermatolog)</strong>. Model masih memiliki keterbatasan serta potensi kesalahan prediksi (<em>false positive</em> maupun <em>false negative</em>). Hasil di halaman ini <strong>bukan diagnosis medis</strong> dan tidak boleh digunakan untuk keputusan klinis mandiri.
           </div>
         </div>
+
+        <!-- 3D Perspective Viewport for Tab Interface Flip Animations -->
+        <div class="tab-flip-viewport" id="tabFlipViewport">
 
         <!-- TAB 1: SCREENING & GRAD-CAM WORKBENCH -->
         <section id="tab-screening" class="tab-panel active">
@@ -144,11 +162,11 @@
               </div>
 
               <div class="sample-bar">
-                <span class="sample-label">Sampel dermoskopi cepat:</span>
+                <span class="sample-label">Citra uji cepat:</span>
                 <div class="sample-buttons">
-                  <button type="button" class="btn-chip" data-sample="mel">Melanoma</button>
-                  <button type="button" class="btn-chip" data-sample="nv">Nevus</button>
-                  <button type="button" class="btn-chip" data-sample="vasc">Vaskular</button>
+                  <button type="button" class="btn-chip" data-sample="mel" title="Gunakan citra lesi berpigmen contoh">Contoh Lesi</button>
+                  <button type="button" class="btn-chip" data-sample="nv" title="Sampel simulasi Nevus jinak">Nevus</button>
+                  <button type="button" class="btn-chip" data-sample="vasc" title="Sampel simulasi Vaskular">Vaskular</button>
                 </div>
               </div>
 
@@ -619,6 +637,7 @@ pip install timm</code></pre>
             </div>
           </div>
         </section>
+        </div><!-- /.tab-flip-viewport -->
       </div>
     </main>
   </div>
@@ -636,6 +655,7 @@ pip install timm</code></pre>
       <span>PyTorch</span>
     </div>
   </footer>
+  </div><!-- /#demoCameraStage -->
 
   <!-- Image Lightbox -->
   <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
@@ -643,6 +663,53 @@ pip install timm</code></pre>
     <img id="lightboxImg" alt="Preview diperbesar" />
     <div id="lightboxCaption" class="lightbox-caption"></div>
   </div>
+
+  <!-- Virtual Auto-Demo Cursor -->
+  <div id="demoCursor" class="demo-cursor hidden" aria-hidden="true">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+      <path d="M5.5 3.5L19 11.2L12.2 13.1L9.4 19.5L5.5 3.5Z" fill="#18181b" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>
+    </svg>
+    <span class="demo-cursor-ripple" id="demoCursorRipple"></span>
+  </div>
+
+  <!-- Floating Auto-Demo Presenter HUD -->
+  <aside id="autoDemoHud" class="autodemo-hud hidden" aria-live="polite" aria-label="Kontrol Auto Demo">
+    <div class="autodemo-progress-wrap">
+      <div class="autodemo-progress-bar" id="demoProgressBar"></div>
+      <div class="autodemo-chapters" id="demoChapterDots"></div>
+    </div>
+    <div class="autodemo-body">
+      <div class="autodemo-info">
+        <div class="autodemo-meta-row">
+          <span class="autodemo-live-pill" id="demoLiveBadge">
+            <span class="autodemo-live-dot"></span>
+            <span id="demoStateLabel">AUTO DEMO</span>
+          </span>
+          <span class="autodemo-phase-tag" id="demoPhaseTag">Bab I &bull; Fondasi</span>
+          <span class="autodemo-step-tag mono-val" id="demoStepCounter">Langkah 1/10</span>
+          <span class="autodemo-step-title" id="demoStepTitle">Pengenalan &amp; Disclaimer Medis</span>
+        </div>
+        <p class="autodemo-caption" id="demoStepCaption">
+          Memulai tur interaktif otomatis seluruh fitur riset DermaScan HAM10000.
+        </p>
+      </div>
+
+      <div class="autodemo-controls">
+        <div class="autodemo-top-ctrl-row">
+          <button type="button" class="autodemo-zoom-pill active" id="demoZoomToggleBtn" title="Aktif/nonaktifkan kamera Zoom-In otomatis pada area fokus">
+            &#128269; Auto-Zoom: ON
+          </button>
+          <div class="autodemo-timer mono-val" id="demoTimerText">00:00 / 01:45</div>
+        </div>
+        <div class="autodemo-btn-group">
+          <button type="button" class="autodemo-ctrl-btn" id="demoPrevBtn" title="Langkah sebelumnya" aria-label="Langkah sebelumnya">&#9198;</button>
+          <button type="button" class="autodemo-ctrl-btn primary" id="demoPauseBtn" title="Jeda / Lanjutkan" aria-label="Jeda atau lanjutkan">&#10074;&#10074;</button>
+          <button type="button" class="autodemo-ctrl-btn" id="demoNextBtn" title="Langkah berikutnya" aria-label="Langkah berikutnya">&#9197;</button>
+          <button type="button" class="autodemo-ctrl-btn stop" id="demoStopBtn" title="Hentikan Auto Demo" aria-label="Hentikan Auto Demo">&times;</button>
+        </div>
+      </div>
+    </div>
+  </aside>
 
   <script src="/static/app.js"></script>
 </body>
