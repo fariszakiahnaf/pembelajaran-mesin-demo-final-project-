@@ -1,9 +1,14 @@
-/* DermaScan AI — Frontend Controller */
+/* DermaScan AI — Interactive & Adaptive Frontend Controller */
 
 const state = {
   selectedFile: null,
+  selectedPreviewUrl: null,
   lastPrediction: null,
-  activeView: "gradcam_overlay",
+  activeView: "compare_cam",
+  zoomLevel: 1,
+  comparePct: 50,
+  history: [],
+  activeHistoryId: null,
   experiments: [],
   overview: null,
   activeMetric: "test_macro_f1",
@@ -15,12 +20,31 @@ const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
 /* ---------- Navigation ---------- */
 function switchTab(tabName) {
-  $$(".nav-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
+  $$(".nav-tab, .top-link").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
   $$(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
 }
 
-$$(".nav-tab").forEach((btn) => {
+$$(".nav-tab, .top-link").forEach((btn) => {
   btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+});
+
+$("#heroStartBtn")?.addEventListener("click", () => {
+  switchTab("screening");
+  $("#workspace").scrollIntoView({ behavior: "smooth" });
+});
+
+$("#heroQuickUploadBtn")?.addEventListener("click", () => {
+  switchTab("screening");
+  $("#workspace").scrollIntoView({ behavior: "smooth" });
+  setTimeout(() => imageInput.click(), 220);
+});
+
+$("#heroSampleBtn")?.addEventListener("click", async () => {
+  switchTab("screening");
+  $("#workspace").scrollIntoView({ behavior: "smooth" });
+  const file = await generateSyntheticSample("mel");
+  setSelectedFile(file);
+  await runPrediction();
 });
 
 /* ---------- Lightbox ---------- */
@@ -34,6 +58,9 @@ $("#lightboxClose").addEventListener("click", () => $("#lightbox").classList.add
 $("#lightbox").addEventListener("click", (e) => {
   if (e.target.id === "lightbox") $("#lightbox").classList.add("hidden");
 });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") $("#lightbox").classList.add("hidden");
+});
 
 document.addEventListener("click", (e) => {
   if (e.target.matches("img.zoomable")) {
@@ -46,67 +73,62 @@ document.addEventListener("click", (e) => {
 /* ---------- Synthetic Dermoscopy Sample Generator ---------- */
 function generateSyntheticSample(kind) {
   const canvas = document.createElement("canvas");
-  canvas.width = 400;
-  canvas.height = 300;
+  canvas.width = 480;
+  canvas.height = 360;
   const ctx = canvas.getContext("2d");
 
-  // Surrounding skin tone
-  const bgGrad = ctx.createRadialGradient(200, 150, 30, 200, 150, 220);
+  const bgGrad = ctx.createRadialGradient(240, 180, 36, 240, 180, 265);
   bgGrad.addColorStop(0, "#e9bfa7");
   bgGrad.addColorStop(0.75, "#d8a48c");
-  bgGrad.addColorStop(1, "#2a1e1c"); // slight dermoscope vignette
+  bgGrad.addColorStop(1, "#2a1e1c");
   ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, 400, 300);
+  ctx.fillRect(0, 0, 480, 360);
 
   if (kind === "mel") {
-    // Asymmetric dark pigmented lesion
     ctx.save();
-    ctx.translate(205, 152);
+    ctx.translate(245, 182);
     ctx.rotate(0.28);
-    const g = ctx.createRadialGradient(-12, -8, 10, 0, 0, 74);
+    const g = ctx.createRadialGradient(-14, -10, 12, 0, 0, 88);
     g.addColorStop(0, "#1d110e");
     g.addColorStop(0.45, "#4a2518");
     g.addColorStop(0.78, "#7c4732");
     g.addColorStop(1, "rgba(180,120,96,0)");
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.ellipse(0, 0, 76, 52, 0.2, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, 92, 62, 0.2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = "rgba(15, 12, 20, 0.65)";
+    ctx.fillStyle = "rgba(15, 12, 20, 0.68)";
     ctx.beginPath();
-    ctx.ellipse(18, -10, 26, 18, -0.4, 0, Math.PI * 2);
+    ctx.ellipse(22, -12, 32, 22, -0.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // Draw dark hair artifacts to demonstrate DullRazor hair removal
     ctx.strokeStyle = "rgba(24, 16, 12, 0.85)";
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.4;
     for (let i = 0; i < 9; i++) {
       ctx.beginPath();
-      ctx.moveTo(40 + i * 38, 10);
-      ctx.quadraticCurveTo(140 + i * 22, 145, 70 + i * 42, 290);
+      ctx.moveTo(45 + i * 44, 10);
+      ctx.quadraticCurveTo(165 + i * 26, 175, 85 + i * 48, 350);
       ctx.stroke();
     }
   } else if (kind === "nv") {
-    // Symmetric light-brown benign nevus
-    const g = ctx.createRadialGradient(200, 150, 8, 200, 150, 56);
+    const g = ctx.createRadialGradient(240, 180, 10, 240, 180, 68);
     g.addColorStop(0, "#7c4a2d");
     g.addColorStop(0.65, "#a36b49");
     g.addColorStop(1, "rgba(216,164,140,0)");
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(200, 150, 56, 0, Math.PI * 2);
+    ctx.arc(240, 180, 68, 0, Math.PI * 2);
     ctx.fill();
   } else {
-    // Vascular reddish-purple cherry angioma
-    const g = ctx.createRadialGradient(200, 150, 6, 200, 150, 48);
+    const g = ctx.createRadialGradient(240, 180, 8, 240, 180, 58);
     g.addColorStop(0, "#991b1b");
     g.addColorStop(0.55, "#dc2626");
     g.addColorStop(0.85, "#e11d48");
     g.addColorStop(1, "rgba(216,164,140,0)");
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(200, 150, 48, 0, Math.PI * 2);
+    ctx.arc(240, 180, 58, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -117,19 +139,50 @@ function generateSyntheticSample(kind) {
   });
 }
 
-/* ---------- Upload & Prediction ---------- */
+/* ---------- Live Input Image Preview ---------- */
 const dropzone = $("#dropzone");
 const imageInput = $("#imageInput");
 const predictBtn = $("#predictBtn");
+const inputPreviewCard = $("#inputPreviewCard");
+const inputPreviewImg = $("#inputPreviewImg");
 
 function setSelectedFile(file) {
+  if (state.selectedPreviewUrl) URL.revokeObjectURL(state.selectedPreviewUrl);
   state.selectedFile = file;
+  state.selectedPreviewUrl = URL.createObjectURL(file);
+
+  inputPreviewImg.src = state.selectedPreviewUrl;
+  inputPreviewImg.onload = () => {
+    $("#inputResBadge").textContent = `${inputPreviewImg.naturalWidth}×${inputPreviewImg.naturalHeight} px`;
+  };
+  $("#inputFileName").textContent = file.name;
+  $("#inputFileMeta").textContent = `${(file.size / 1024).toFixed(1)} KB • Siap diklasifikasi`;
+
+  dropzone.classList.add("hidden");
+  inputPreviewCard.classList.remove("hidden");
   predictBtn.disabled = false;
-  dropzone.querySelector(".dropzone-title").textContent = `Terpilih: ${file.name}`;
-  dropzone.querySelector(".dropzone-sub").textContent = `${(file.size / 1024).toFixed(1)} KB — Siap dianalisis`;
+
+  if (!state.lastPrediction) {
+    $("#emptyStateTitle").textContent = `Citra "${file.name}" Siap Dianalisis`;
+    $("#emptyStateDesc").innerHTML =
+      'Klik tombol <strong>Jalankan Klasifikasi &amp; Grad-CAM</strong> di sebelah kiri untuk melihat hasil 7 kelas dan perbandingan citra interaktif.';
+  }
+}
+
+function clearSelectedFile() {
+  if (state.selectedPreviewUrl) URL.revokeObjectURL(state.selectedPreviewUrl);
+  state.selectedFile = null;
+  state.selectedPreviewUrl = null;
+  imageInput.value = "";
+  inputPreviewCard.classList.add("hidden");
+  dropzone.classList.remove("hidden");
+  predictBtn.disabled = true;
 }
 
 dropzone.addEventListener("click", () => imageInput.click());
+$("#replaceImgBtn").addEventListener("click", () => imageInput.click());
+$("#clearImgBtn").addEventListener("click", clearSelectedFile);
+
 imageInput.addEventListener("change", (e) => {
   if (e.target.files?.[0]) setSelectedFile(e.target.files[0]);
 });
@@ -152,6 +205,7 @@ $$("[data-sample]").forEach((btn) => {
   });
 });
 
+/* ---------- Melanoma Threshold ---------- */
 $("#melThreshold").addEventListener("input", (e) => {
   $("#melThresholdVal").textContent = `${e.target.value}%`;
   if (state.lastPrediction) {
@@ -171,10 +225,12 @@ function updateMelanomaAlert(melProb, threshold) {
     : `Probabilitas melanoma (${(melProb * 100).toFixed(1)}%) di bawah ambang ${(threshold * 100).toFixed(0)}%.`;
 }
 
+/* ---------- Prediction Execution & History ---------- */
 async function runPrediction() {
   if (!state.selectedFile) return;
   predictBtn.disabled = true;
-  predictBtn.textContent = "Memproses citra & Grad-CAM...";
+  predictBtn.querySelector(".btn-label").textContent = "Memproses citra & Grad-CAM...";
+  $("#loadingBar").classList.remove("hidden");
 
   const formData = new FormData();
   formData.append("file", state.selectedFile);
@@ -189,18 +245,68 @@ async function runPrediction() {
       throw new Error(err.detail || "Gagal melakukan prediksi");
     }
     const data = await res.json();
+    const entry = {
+      id: Date.now().toString(),
+      filename: state.selectedFile.name,
+      data,
+    };
+    state.history.unshift(entry);
+    if (state.history.length > 6) state.history.pop();
+    state.activeHistoryId = entry.id;
     state.lastPrediction = data;
+
+    renderHistory();
     renderPrediction(data);
   } catch (err) {
     alert(`Error: ${err.message}`);
   } finally {
+    $("#loadingBar").classList.add("hidden");
     predictBtn.disabled = false;
-    predictBtn.textContent = "Jalankan Klasifikasi & Grad-CAM";
+    predictBtn.querySelector(".btn-label").textContent = "Jalankan Klasifikasi & Grad-CAM";
   }
 }
 
 predictBtn.addEventListener("click", runPrediction);
 
+function renderHistory() {
+  const section = $("#historySection");
+  const strip = $("#historyStrip");
+  if (!state.history.length) {
+    section.classList.add("hidden");
+    return;
+  }
+  section.classList.remove("hidden");
+  $("#historyCount").textContent = String(state.history.length);
+
+  strip.innerHTML = state.history
+    .map(
+      (item) => `
+      <button type="button" class="history-item ${item.id === state.activeHistoryId ? "active" : ""}" data-hid="${item.id}" title="${item.filename} — ${item.data.top_prediction.code.toUpperCase()} (${item.data.top_prediction.percentage}%)">
+        <img src="${item.data.images.original}" alt="${item.filename}" />
+        <span>${item.data.top_prediction.code}</span>
+      </button>`
+    )
+    .join("");
+
+  strip.querySelectorAll(".history-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const found = state.history.find((h) => h.id === btn.dataset.hid);
+      if (!found) return;
+      state.activeHistoryId = found.id;
+      state.lastPrediction = found.data;
+      renderHistory();
+      renderPrediction(found.data);
+    });
+  });
+}
+
+$("#clearHistoryBtn").addEventListener("click", () => {
+  state.history = [];
+  state.activeHistoryId = null;
+  renderHistory();
+});
+
+/* ---------- Render Prediction & Interactive Stage ---------- */
 function renderPrediction(data) {
   $("#emptyResultState").classList.add("hidden");
   $("#resultContent").classList.remove("hidden");
@@ -211,21 +317,31 @@ function renderPrediction(data) {
   const top = data.top_prediction;
   $("#topCode").textContent = top.code;
   $("#topName").textContent = `${top.name_id} (${top.name})`;
-  $("#topConf").textContent = `${top.percentage.toFixed(2)}%`;
+  $("#topConf").textContent = `${top.percentage.toFixed(1)}%`;
   $("#topDesc").textContent = top.description;
   $("#topRec").textContent = top.recommendation;
+
+  // Animate SVG confidence ring (circumference = 2 * pi * 35 = 219.9)
+  const ring = $("#confRingFg");
+  const pct = Math.max(0, Math.min(100, top.percentage));
+  ring.style.strokeDashoffset = String(219.9 * (1 - pct / 100));
+  ring.style.stroke = top.risk === "critical" ? "#b91c1c" : top.risk === "high" ? "#b45309" : "#0f766e";
 
   const badge = $("#topRiskBadge");
   badge.textContent = top.category;
   badge.className = `risk-badge risk-${top.risk}`;
 
   updateMelanomaAlert(data.melanoma_screening.melanoma_probability, data.melanoma_screening.threshold);
-
   $("#hairCoverageText").textContent = `Estimasi artefak rambut (DullRazor): ${data.hair_coverage_pct}%`;
 
+  // Populate 4-stage filmstrip thumbnails
+  $("#thumbOriginal").src = data.images.original;
+  $("#thumbPreproc").src = data.images.preprocessed;
+  $("#thumbMask").src = data.images.hair_mask;
+  $("#thumbGradcam").src = data.images.gradcam_overlay;
+
   // Render 7-class probability bars
-  const bars = $("#probBars");
-  bars.innerHTML = data.predictions
+  $("#probBars").innerHTML = data.predictions
     .map(
       (p) => `
       <div class="prob-item">
@@ -234,12 +350,32 @@ function renderPrediction(data) {
           <span class="mono-val">${p.percentage.toFixed(2)}%</span>
         </div>
         <div class="prob-track">
-          <div class="prob-fill" style="width:${Math.max(p.percentage, 1.2)}%; background:${p.color};"></div>
+          <div class="prob-fill" style="width:${Math.max(p.percentage, 1.4)}%; background:${p.color};"></div>
         </div>
       </div>`
     )
     .join("");
 
+  updateVisualStage();
+}
+
+function setComparePosition(pct) {
+  state.comparePct = pct;
+  $("#compareCurtain").style.clipPath = `inset(0 0 0 ${pct}%)`;
+  $("#compareDivider").style.left = `${pct}%`;
+  $("#compareRange").value = String(pct);
+}
+
+function setZoom(level) {
+  state.zoomLevel = level;
+  $("#stageZoomLayer").style.transform = `scale(${level})`;
+  $$(".zoom-btn[data-zoom]").forEach((b) => b.classList.toggle("active", Number(b.dataset.zoom) === level));
+}
+
+function setActiveView(view) {
+  state.activeView = view;
+  $$(".vtab").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+  $$(".film-item").forEach((f) => f.classList.toggle("active", f.dataset.view === view));
   updateVisualStage();
 }
 
@@ -249,8 +385,30 @@ function updateVisualStage() {
   const baseImg = $("#stageBaseImg");
   const overlayImg = $("#stageOverlayImg");
   const opacityCtrl = $("#opacityCtrl");
+  const curtain = $("#compareCurtain");
+  const topImg = $("#compareTopImg");
+  const divider = $("#compareDivider");
+  const range = $("#compareRange");
+  const lblLeft = $("#compareLabelLeft");
+  const lblRight = $("#compareLabelRight");
 
-  if (state.activeView === "gradcam_overlay") {
+  const isCompare = state.activeView === "compare_cam" || state.activeView === "compare_preproc";
+
+  curtain.classList.toggle("hidden", !isCompare);
+  divider.classList.toggle("hidden", !isCompare);
+  range.classList.toggle("hidden", !isCompare);
+  lblLeft.classList.toggle("hidden", !isCompare);
+  lblRight.classList.toggle("hidden", !isCompare);
+
+  if (isCompare) {
+    baseImg.src = imgs.original;
+    topImg.src = state.activeView === "compare_cam" ? imgs.gradcam_overlay : imgs.preprocessed;
+    lblLeft.textContent = "Original";
+    lblRight.textContent = state.activeView === "compare_cam" ? "Grad-CAM Overlay" : "DullRazor + CLAHE";
+    overlayImg.classList.add("hidden");
+    opacityCtrl.classList.add("hidden");
+    setComparePosition(state.comparePct);
+  } else if (state.activeView === "gradcam_overlay") {
     baseImg.src = state.lastPrediction.preprocessing_applied ? imgs.preprocessed : imgs.original;
     overlayImg.src = imgs.gradcam_heatmap;
     overlayImg.style.opacity = (Number($("#camOpacity").value) / 100).toString();
@@ -263,19 +421,35 @@ function updateVisualStage() {
   }
 }
 
-$$(".vtab").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    $$(".vtab").forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
-    state.activeView = btn.dataset.view;
-    updateVisualStage();
-  });
+$$(".vtab").forEach((btn) => btn.addEventListener("click", () => setActiveView(btn.dataset.view)));
+$$(".film-item").forEach((btn) => btn.addEventListener("click", () => setActiveView(btn.dataset.view)));
+
+$("#compareRange").addEventListener("input", (e) => setComparePosition(Number(e.target.value)));
+
+$("#camOpacity").addEventListener("input", (e) => {
+  $("#camOpacityVal").textContent = `${e.target.value}%`;
+  if (state.activeView === "gradcam_overlay") {
+    $("#stageOverlayImg").style.opacity = (Number(e.target.value) / 100).toString();
+  }
 });
 
-$("#camOpacity").addEventListener("input", () => {
-  if (state.activeView === "gradcam_overlay") {
-    $("#stageOverlayImg").style.opacity = (Number($("#camOpacity").value) / 100).toString();
-  }
+$$(".zoom-btn[data-zoom]").forEach((btn) => {
+  btn.addEventListener("click", () => setZoom(Number(btn.dataset.zoom)));
+});
+
+$("#expandStageBtn").addEventListener("click", () => {
+  if (!state.lastPrediction) return;
+  const imgs = state.lastPrediction.images;
+  const map = {
+    compare_cam: [imgs.gradcam_overlay, "Grad-CAM Overlay"],
+    compare_preproc: [imgs.preprocessed, "DullRazor Hair Removal + CLAHE"],
+    gradcam_overlay: [imgs.gradcam_overlay, "Grad-CAM Overlay"],
+    original: [imgs.original, "Citra Dermoskopi Original"],
+    preprocessed: [imgs.preprocessed, "Hasil DullRazor + CLAHE"],
+    hair_mask: [imgs.hair_mask, "Mask Deteksi Rambut (Black-Hat 17×17)"],
+  };
+  const [src, cap] = map[state.activeView] || [imgs.original, "Citra Dermoskopi"];
+  openLightbox(src, cap);
 });
 
 /* ---------- Dashboard & Experiments ---------- */
@@ -309,7 +483,6 @@ function renderDashboard() {
 
   renderExperimentsChart();
 
-  // Summary table
   const tbody = $("#summaryTable tbody");
   tbody.innerHTML = runs
     .map((r) => {
@@ -332,12 +505,9 @@ function renderDashboard() {
     .join("");
 
   tbody.querySelectorAll("tr[data-run]").forEach((tr) => {
-    tr.addEventListener("click", () => {
-      openRunInExplorer(tr.dataset.run);
-    });
+    tr.addEventListener("click", () => openRunInExplorer(tr.dataset.run));
   });
 
-  // Ablation & SOTA tables
   if (state.overview) {
     $("#ablationTable tbody").innerHTML = state.overview.bootstrap_ablation
       .map((row) => {
@@ -386,7 +556,7 @@ function renderExperimentsChart() {
   const scenarios = ["s1", "s2", "s3"];
   const scenLabels = { s1: "Skenario 1 (Original)", s2: "Skenario 2 (Augmentasi)", s3: "Skenario 3 (Preproc + Aug)" };
   const models = ["m1", "m2", "m3"];
-  const modelColors = { m1: "#94a3b8", m2: "#3b6ea5", m3: "#0f766e" };
+  const modelColors = { m1: "#a1a1aa", m2: "#3b82f6", m3: "#15803d" };
   const modelNames = { m1: "M1: EfficientNet-B0", m2: "M2: EffNet-B0 + Soft Attn", m3: "M3: ConvNeXt-Tiny + Soft Attn" };
 
   const W = 860, H = 290, padL = 54, padR = 20, padT = 36, padB = 48;
@@ -399,7 +569,6 @@ function renderExperimentsChart() {
 
   let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%; max-width:960px; display:block; margin:0 auto;">`;
 
-  // Horizontal grid lines
   for (let i = 0; i <= 4; i++) {
     const val = minY + ((maxY - minY) * i) / 4;
     const y = yPos(val);
@@ -407,7 +576,6 @@ function renderExperimentsChart() {
     svg += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="#64748b" font-size="11" font-family="JetBrains Mono">${(val * 100).toFixed(0)}%</text>`;
   }
 
-  // Grouped bars
   const groupW = plotW / scenarios.length;
   const barW = 46;
   const gap = 12;
@@ -439,7 +607,6 @@ function renderExperimentsChart() {
     });
   });
 
-  // Legend
   models.forEach((m, idx) => {
     const lx = padL + idx * 220;
     svg += `<rect x="${lx}" y="8" width="12" height="12" rx="3" fill="${modelColors[m]}" />`;
@@ -454,9 +621,9 @@ function renderExperimentsChart() {
   });
 }
 
-$$("#metricSwitcher .btn").forEach((btn) => {
+$$("#metricSwitcher .btn-chip").forEach((btn) => {
   btn.addEventListener("click", () => {
-    $$("#metricSwitcher .btn").forEach((b) => b.classList.remove("active"));
+    $$("#metricSwitcher .btn-chip").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     state.activeMetric = btn.dataset.metric;
     renderExperimentsChart();
@@ -500,7 +667,6 @@ async function loadRunDetail(runId) {
     </div>
   `;
 
-  // Confusion Matrix Heatmap
   const { labels, matrix } = data.confusion_matrix;
   let cmHtml = `<table class="cm-table"><thead><tr><th>Aktual \\ Pred</th>${labels.map((l) => `<th>${l}</th>`).join("")}</tr></thead><tbody>`;
   matrix.forEach((row, ri) => {
@@ -509,10 +675,10 @@ async function loadRunDetail(runId) {
     row.forEach((val, ci) => {
       const ratio = val / rowSum;
       const bg = ri === ci
-        ? `rgba(15, 118, 110, ${0.14 + 0.78 * ratio})`
+        ? `rgba(21, 128, 61, ${0.14 + 0.78 * ratio})`
         : val > 0
-        ? `rgba(185, 28, 28, ${0.09 + 0.65 * ratio})`
-        : `#f8fafc`;
+        ? `rgba(185, 28, 28, ${0.08 + 0.65 * ratio})`
+        : `#f8faf9`;
       const textCol = ratio > 0.45 ? "#ffffff" : "#1e293b";
       cmHtml += `<td style="background:${bg}; color:${textCol};" title="Aktual ${labels[ri]} → Prediksi ${labels[ci]}: ${val} (${(ratio * 100).toFixed(1)}%)">${val}</td>`;
     });
@@ -521,7 +687,6 @@ async function loadRunDetail(runId) {
   cmHtml += `</tbody></table>`;
   $("#cmHeatmap").innerHTML = cmHtml;
 
-  // Per-class table
   $("#perClassTable tbody").innerHTML = data.per_class
     .map(
       (c) => `
@@ -540,7 +705,6 @@ async function loadRunDetail(runId) {
     )
     .join("");
 
-  // Gallery
   $("#runGallery").innerHTML = `
     <figure class="artifact-fig">
       <img src="${data.assets.curves}" alt="Kurva Training ${runId}" class="zoomable" />
@@ -572,23 +736,21 @@ async function init() {
   const expData = await expRes.json();
   state.experiments = expData.runs || [];
 
-  // Update status pill
   const pill = $("#engineStatusPill");
   const isPytorch = status.mode === "pytorch";
   pill.classList.toggle("pytorch", isPytorch);
   $("#engineStatusText").textContent = isPytorch
     ? `PyTorch Active (${status.available_weights.length} bobot)`
-    : "Mode Simulasi (Siap .pth)";
+    : "Mode Simulasi (Siap .pt)";
   $("#modeChip").textContent = isPytorch ? "PyTorch Real-Time" : "Mode Simulasi";
   $("#setupModeBadge").textContent = isPytorch ? "PyTorch Active" : "Mode Simulasi";
 
   $("#envStatusList").innerHTML = `
-    <span class="chip">PyTorch: ${status.torch_available ? "Terpasang ✓" : "Belum terpasang"}</span>
-    <span class="chip">OpenCV (DullRazor+CLAHE): ${status.opencv_available ? "Terpasang ✓" : "Fallback PIL"}</span>
-    <span class="chip">File .pth di weights/: ${status.available_weights.length ? status.available_weights.join(", ") : "Belum ada"}</span>
+    <span class="pastel-pill pill-lavender">PyTorch: ${status.torch_available ? "Terpasang ✓" : "Belum terpasang"}</span>
+    <span class="pastel-pill pill-mint">OpenCV: ${status.opencv_available ? "Terpasang ✓" : "Fallback PIL"}</span>
+    <span class="pastel-pill pill-sky">Bobot .pt: ${status.available_weights.length ? status.available_weights.join(", ") : "Belum ada"}</span>
   `;
 
-  // Populate run selector
   const runSelect = $("#runSelect");
   runSelect.innerHTML = state.experiments
     .map((r) => `<option value="${r.run}">${r.run} — ${r.skenario} | ${r.model}</option>`)
