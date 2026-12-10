@@ -590,7 +590,8 @@ if (ui_mode or "").startswith("✨"):
             height: 100vh !important;
             height: 100dvh !important;
           }
-          .block-container, [data-testid="stMainBlockContainer"] {
+          [data-testid="stMain"] .block-container,
+          [data-testid="stMainBlockContainer"] {
             padding: 0 !important;
             margin: 0 !important;
             max-width: 100% !important;
@@ -598,7 +599,18 @@ if (ui_mode or "").startswith("✨"):
             height: 100vh !important;
             height: 100dvh !important;
           }
-          [data-testid="stElementContainer"], [data-testid="stCustomComponentV1"], .stIframe {
+          [data-testid="stMain"] [data-testid="stVerticalBlock"] {
+            gap: 0 !important;
+          }
+          [data-testid="stMain"] [data-testid="stElementContainer"]:not(:has(iframe)) {
+            display: none !important;
+            height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+          }
+          [data-testid="stMain"] [data-testid="stElementContainer"]:has(iframe),
+          [data-testid="stMain"] [data-testid="stCustomComponentV1"],
+          [data-testid="stMain"] .stIframe {
             margin: 0 !important;
             padding: 0 !important;
             width: 100% !important;
@@ -617,8 +629,8 @@ if (ui_mode or "").startswith("✨"):
             pointer-events: auto !important;
           }
           footer { display: none !important; }
-          iframe {
-            width: 100vw !important;
+          [data-testid="stMain"] iframe {
+            width: 100% !important;
             height: 100vh !important;
             height: 100dvh !important;
             border: none !important;
