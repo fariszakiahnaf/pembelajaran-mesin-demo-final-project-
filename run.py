@@ -1,10 +1,19 @@
 """One-command launcher for DermaScan AI (HAM10000 Web App)."""
 
+from __future__ import annotations
+
 import copy
 import os
-import uvicorn
-from uvicorn.config import LOGGING_CONFIG
-from app.main import app
+import sys
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
+import uvicorn  # noqa: E402
+from uvicorn.config import LOGGING_CONFIG  # noqa: E402
+from app.main import app  # noqa: E402
 
 if __name__ == "__main__":
     # Route normal INFO logs to stdout so PowerShell does not mark stderr as NativeCommandError

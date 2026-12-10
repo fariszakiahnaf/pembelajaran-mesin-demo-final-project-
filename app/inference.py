@@ -9,20 +9,23 @@ Inference engine for 7-class HAM10000 skin lesion classification.
 from __future__ import annotations
 
 import base64
+import gc
 import io
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Tuple
 
 import numpy as np
 from PIL import Image, ImageFilter
 
 from .models import CLASS_NAMES, TORCH_AVAILABLE, build_model, compute_gradcam
-from .preprocessing import CV2_AVAILABLE, preprocess_dermoscopy
+from .preprocessing import CV2_AVAILABLE, cv2, preprocess_dermoscopy
 
-if TORCH_AVAILABLE:
+try:
     import torch
+except ImportError:
+    torch = None  # type: ignore[assignment]
 
 WEIGHTS_DIR = Path(__file__).resolve().parent.parent / "weights"
 
@@ -207,21 +210,44 @@ def get_engine_status() -> Dict[str, Any]:
     }
 
 
-def _load_pytorch_model(run_id: str, arch: str, weight_path: str):
+def _load_pytorch_model(run_id: str, arch: str, weight_path: str) -> Tuple[Any, Any]:
+    if torch is None:
+        raise RuntimeError("PyTorch belum terpasang. Jalankan: pip install -r requirements-ml.txt")
     if run_id in _LOADED_MODELS:
         return _LOADED_MODELS[run_id]
+
+    # Keep only 1 loaded PyTorch model in RAM at a time to stay safe on 1 GB cloud instances
+    if _LOADED_MODELS:
+        _LOADED_MODELS.clear()
+        gc.collect()
+
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if device.type == "cpu":
+        try:
+            torch.set_flush_denormal(True)
+        except Exception:
+            pass
+
     model = build_model(arch, pretrained=False)
-    ckpt = torch.load(weight_path, map_location=device)
+    try:
+        ckpt = torch.load(weight_path, map_location="cpu", weights_only=True)
+    except Exception:
+        ckpt = torch.load(weight_path, map_location="cpu", weights_only=False)
     state_dict = ckpt.get("model_state_dict", ckpt.get("state_dict", ckpt)) if isinstance(ckpt, dict) else ckpt
     model.load_state_dict(state_dict, strict=True)
+    del ckpt, state_dict
+    gc.collect()
+
+    model.float()
+    for param in model.parameters():
+        param.requires_grad_(False)
     model.to(device)
     model.eval()
     _LOADED_MODELS[run_id] = (model, device)
     return model, device
 
 
-def _simulate_saliency_and_probs(rgb_224: np.ndarray, model_id: str) -> tuple[np.ndarray, np.ndarray]:
+def _simulate_saliency_and_probs(rgb_224: np.ndarray, model_id: str) -> Tuple[np.ndarray, np.ndarray]:
     """
     Deterministic, image-aware simulation mode when .pth weights are not yet present.
     Computes lesion-vs-border color contrast for a realistic Grad-CAM preview and
@@ -307,27 +333,28 @@ def run_prediction(
     preproc_data = preprocess_dermoscopy(preview_orig)
     active_rgb = preproc_data["preprocessed"] if apply_preprocessing else preproc_data["original"]
 
-    # Resize to model input 224x224
-    pil_224 = Image.fromarray(active_rgb).resize((224, 224), Image.Resampling.BICUBIC)
-    rgb_224 = np.asarray(pil_224)
+    # Resize to model input 224x224 matching notebook line 326 (cv2.INTER_AREA)
+    if CV2_AVAILABLE and cv2 is not None:
+        rgb_224 = cv2.resize(active_rgb, (224, 224), interpolation=cv2.INTER_AREA)
+    else:
+        pil_224 = Image.fromarray(active_rgb).resize((224, 224), Image.Resampling.BILINEAR)
+        rgb_224 = np.asarray(pil_224)
 
     weights = list_available_weights()
     used_mode = "simulation"
 
-    if TORCH_AVAILABLE and model_id in weights:
+    if TORCH_AVAILABLE and torch is not None and model_id in weights:
         with _INFER_LOCK:
             model, device = _load_pytorch_model(model_id, model_info["arch"], weights[model_id])
+            t_infer = time.perf_counter()
             mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
             std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
             x = (rgb_224.astype(np.float32) / 255.0 - mean) / std
             tensor = torch.from_numpy(x.transpose(2, 0, 1)).unsqueeze(0).to(device)
-            with torch.no_grad():
-                logits = model(tensor)
-                probs = torch.softmax(logits, dim=-1)[0].cpu().numpy()
-            top_idx = int(np.argmax(probs))
-            cam, probs = compute_gradcam(model, tensor, top_idx)
+            cam, probs = compute_gradcam(model, tensor, target_class=None)
             top_idx = int(np.argmax(probs))
             used_mode = "pytorch"
+            t0 = t_infer
     else:
         probs, cam = _simulate_saliency_and_probs(rgb_224, model_id)
         top_idx = int(np.argmax(probs))

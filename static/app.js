@@ -919,6 +919,20 @@ async function init() {
     <span class="pastel-pill pill-sky">Bobot .pt: ${status.available_weights.length ? status.available_weights.join(", ") : "Belum ada"}</span>
   `;
 
+  if (Array.isArray(status.models) && status.models.length) {
+    const modelSel = $("#modelSelect");
+    if (modelSel) {
+      const prevVal = modelSel.value || "s2_m3";
+      modelSel.innerHTML = status.models
+        .map(
+          (m) =>
+            `<option value="${m.run_id}">${m.label}${m.has_weights && status.torch_available ? " • [PyTorch Asli .pt]" : " • [Simulasi]"}</option>`
+        )
+        .join("");
+      modelSel.value = prevVal;
+    }
+  }
+
   const runSelect = $("#runSelect");
   runSelect.innerHTML = state.experiments
     .map((r) => `<option value="${r.run}">${r.run} — ${r.skenario} | ${r.model}</option>`)

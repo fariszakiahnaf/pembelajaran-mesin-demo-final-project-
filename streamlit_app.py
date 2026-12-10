@@ -581,7 +581,7 @@ with st.sidebar:
 # ---------------------------------------------------------------------------
 # MODE 1: Embedded Full Interactive Web Studio + Auto Demo (Default)
 # ---------------------------------------------------------------------------
-if ui_mode.startswith("✨"):
+if (ui_mode or "").startswith("✨"):
     st.markdown(
         """
         <style>
@@ -695,10 +695,13 @@ else:
             if img_bytes:
                 st.image(img_bytes, caption=st.session_state.get("img_name", "citra"), width="stretch")
 
-            model_id = st.selectbox(
-                "Arsitektur Model",
-                options=list(MODEL_REGISTRY.keys()),
-                format_func=lambda k: MODEL_REGISTRY[k]["label"],
+            model_id = (
+                st.selectbox(
+                    "Arsitektur Model",
+                    options=list(MODEL_REGISTRY.keys()),
+                    format_func=lambda k: MODEL_REGISTRY[k]["label"],
+                )
+                or "s2_m3"
             )
             apply_pre = st.toggle("DullRazor + CLAHE (OpenCV Python)", value=False)
             threshold = st.slider("Ambang Skrining Melanoma (%)", 10, 80, 35, 5) / 100.0
@@ -771,7 +774,7 @@ else:
 
     with t_run:
         avail = [r for r in RUN_IDS if (RESULTS_DIR / r).is_dir()]
-        rid = st.selectbox("Pilih Run", avail, index=avail.index("s2_m3") if "s2_m3" in avail else 0)
+        rid = st.selectbox("Pilih Run", avail, index=avail.index("s2_m3") if "s2_m3" in avail else 0) or "s2_m3"
         det = load_run_dict(rid)
         cm = det["confusion_matrix"]
         c1, c2 = st.columns(2)

@@ -6,8 +6,9 @@ __pycache__/
 venv/
 env/
 
-# Large trained model checkpoints (download separately from Google Drive into weights/)
+# Large trained model checkpoints (track compact FP16 proposed model s2_m3.pt for cloud deployment)
 weights/*.pt
+!weights/s2_m3.pt
 weights/*.pth
 weights/*.onnx
 

@@ -32,7 +32,7 @@ def dullrazor_hair_removal(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, flo
     Remove dark hair artifacts using morphological black-hat + Telea inpainting.
     Returns (cleaned_rgb, hair_mask_uint8, hair_coverage_pct).
     """
-    if CV2_AVAILABLE:
+    if CV2_AVAILABLE and cv2 is not None:
         bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
         gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (17, 17))
@@ -57,7 +57,7 @@ def dullrazor_hair_removal(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, flo
 
 def apply_clahe_lab(rgb: np.ndarray, clip_limit: float = 2.0, tile_size: int = 8) -> np.ndarray:
     """Apply CLAHE on the L channel of LAB color space to enhance local contrast."""
-    if CV2_AVAILABLE:
+    if CV2_AVAILABLE and cv2 is not None:
         bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
         lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
         l_ch, a_ch, b_ch = cv2.split(lab)

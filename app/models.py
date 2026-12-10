@@ -6,7 +6,7 @@ load with strict=True and zero state_dict key mismatches.
 
 from __future__ import annotations
 
-from typing import Optional, Tuple
+from typing import Any, Optional, Tuple
 import numpy as np
 
 try:
@@ -18,17 +18,18 @@ try:
     TORCH_AVAILABLE = True
 except ImportError:
     TORCH_AVAILABLE = False
-    torch = None  # type: ignore
-    nn = None  # type: ignore
-    F = None  # type: ignore
-    timm = None  # type: ignore
+    torch = None  # type: ignore[assignment]
+    nn = None  # type: ignore[assignment]
+    F = None  # type: ignore[assignment]
+    timm = None  # type: ignore[assignment]
 
 
 NUM_CLASSES = 7
 CLASS_NAMES = ["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc"]
+_NET_CLS: Optional[Any] = None
 
 
-if TORCH_AVAILABLE:
+if TORCH_AVAILABLE and torch is not None and nn is not None and timm is not None:
 
     class SoftAttention(nn.Module):
         """
@@ -42,7 +43,7 @@ if TORCH_AVAILABLE:
             self.conv3d = nn.Conv3d(1, heads, kernel_size=(ch, 3, 3), padding=(0, 1, 1))
             self.gamma = nn.Parameter(torch.ones(1))
 
-        def forward(self, f: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        def forward(self, f: Any) -> Tuple[Any, Any]:
             B, C, H, W = f.shape
             a = self.conv3d(f.unsqueeze(1)).squeeze(2)  # B, K, H, W
             a = a.flatten(2).softmax(-1).view(B, self.heads, H, W)
@@ -62,7 +63,7 @@ if TORCH_AVAILABLE:
             self.kind = kind
             name = "convnext_tiny" if kind == "m3" else "efficientnet_b0"
             self.backbone = timm.create_model(name, pretrained=pretrained, num_classes=0)
-            C = self.backbone.num_features
+            C = int(self.backbone.num_features)
             self.att = SoftAttention(C, 16) if kind in ("m2", "m3") else None
             if kind == "m1":
                 self.head = nn.Sequential(nn.Dropout(0.3), nn.Linear(C, NUM_CLASSES))
@@ -79,10 +80,10 @@ if TORCH_AVAILABLE:
                     nn.Dropout(0.4),
                     nn.Linear(2 * C, NUM_CLASSES),
                 )
-            self.fmap: Optional[torch.Tensor] = None
-            self.amap: Optional[torch.Tensor] = None
+            self.fmap: Optional[Any] = None
+            self.amap: Optional[Any] = None
 
-        def forward(self, x: torch.Tensor) -> torch.Tensor:
+        def forward(self, x: Any) -> Any:
             f = self.backbone.forward_features(x)  # B, C, 7, 7
             self.fmap = f
             if self.att is not None:
@@ -90,44 +91,53 @@ if TORCH_AVAILABLE:
                 f = torch.cat([f, fa], 1)
             return self.head(f.mean((2, 3)))
 
-    def build_model(model_arch: str, pretrained: bool = False) -> nn.Module:
-        """Factory for Model 1 (m1), Model 2 (m2), and Model 3 (m3)."""
-        arch = model_arch.lower()
-        if arch in ("m1", "model1", "efficientnet_b0"):
-            return Net("m1", pretrained=pretrained)
-        if arch in ("m2", "model2", "efficientnet_b0_sa"):
-            return Net("m2", pretrained=pretrained)
-        if arch in ("m3", "model3", "convnext_tiny_sa"):
-            return Net("m3", pretrained=pretrained)
-        raise ValueError(f"Unknown model architecture: {model_arch}")
+    _NET_CLS = Net
 
-    def compute_gradcam(
-        model: Net, input_tensor: torch.Tensor, target_class: int
-    ) -> Tuple[np.ndarray, np.ndarray]:
-        """
-        Exact Grad-CAM implementation matching FinalProject_HAM10000_v3.ipynb:
-        uses model.fmap.retain_grad() and returns (normalized_cam_2d, softmax_probs_1d).
-        """
-        model.eval()
-        x = input_tensor.detach().clone().requires_grad_(True)
-        out = model(x)
-        f = model.fmap
-        assert f is not None
-        f.retain_grad()
-        model.zero_grad(set_to_none=True)
-        out[0, target_class].backward()
-        w = f.grad.mean((2, 3), keepdim=True)
-        cam = F.relu((w * f).sum(1)).squeeze().detach().cpu().numpy()
-        cam = cam / (cam.max() + 1e-8)
-        probs = out.softmax(1)[0].detach().cpu().numpy()
-        return cam, probs
 
-else:
-
-    def build_model(model_arch: str, pretrained: bool = False):  # type: ignore
+def build_model(model_arch: str, pretrained: bool = False) -> Any:
+    """Factory for Model 1 (m1), Model 2 (m2), and Model 3 (m3)."""
+    if not TORCH_AVAILABLE or _NET_CLS is None:
         raise RuntimeError(
             "PyTorch & timm are not installed. Run: pip install -r requirements-ml.txt"
         )
+    arch = model_arch.lower()
+    if arch in ("m1", "model1", "efficientnet_b0"):
+        return _NET_CLS("m1", pretrained=pretrained)
+    if arch in ("m2", "model2", "efficientnet_b0_sa"):
+        return _NET_CLS("m2", pretrained=pretrained)
+    if arch in ("m3", "model3", "convnext_tiny_sa"):
+        return _NET_CLS("m3", pretrained=pretrained)
+    raise ValueError(f"Unknown model architecture: {model_arch}")
 
-    def compute_gradcam(model, input_tensor, target_class: int):  # type: ignore
+
+def compute_gradcam(
+    model: Any, input_tensor: Any, target_class: Optional[int] = None
+) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Exact Grad-CAM implementation matching FinalProject_HAM10000_v3.ipynb,
+    optimized for CPU/Cloud RAM: runs backbone under torch.no_grad() and
+    differentiates only from feature map `f` (7x7xC) through SoftAttention + head.
+    Returns (normalized_cam_2d, softmax_probs_1d).
+    """
+    if not TORCH_AVAILABLE or torch is None or F is None:
         raise RuntimeError("PyTorch is required for Grad-CAM computation.")
+    model.eval()
+    with torch.no_grad():
+        f_raw = model.backbone.forward_features(input_tensor)
+
+    with torch.enable_grad():
+        f = f_raw.detach().requires_grad_(True)
+        model.fmap = f
+        feat = f
+        if getattr(model, "att", None) is not None:
+            fa, model.amap = model.att(f)
+            feat = torch.cat([f, fa], 1)
+        out = model.head(feat.mean((2, 3)))
+        probs_tensor = out.softmax(1)[0].detach()
+        cls_idx = int(probs_tensor.argmax().item()) if target_class is None else int(target_class)
+        grad = torch.autograd.grad(out[0, cls_idx], f, retain_graph=False)[0]
+        w = grad.mean((2, 3), keepdim=True)
+        cam = F.relu((w * f).sum(1)).squeeze().detach().cpu().numpy()
+        cam = cam / (cam.max() + 1e-8)
+        probs = probs_tensor.cpu().numpy()
+    return cam, probs
