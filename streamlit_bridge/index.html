@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DermaScan Studio Bridge</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    #studioFrame {
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <iframe id="studioFrame" title="DermaScan AI Studio"></iframe>
+  <script>
+    (function () {
+      const frame = document.getElementById("studioFrame");
+      let mounted = false;
+      let lastHandledReqId = null;
+
+      window.__pendingPredicts = Object.create(null);
+
+      function postToStreamlit(type, extra) {
+        window.parent.postMessage(
+          Object.assign({ isStreamlitMessage: true, type: type }, extra || {}),
+          "*"
+        );
+      }
+
+      function syncFrameHeight() {
+        let h = 920;
+        try {
+          h = Math.max(640, window.parent.innerHeight || window.innerHeight || 920);
+        } catch (_) {
+          h = Math.max(640, window.innerHeight || 920);
+        }
+        postToStreamlit("streamlit:setFrameHeight", { height: h });
+      }
+
+      // Called by the inner web app (app.js fetch shim) to run real Python PyTorch inference
+      window.__sendPredictToPython = function (payload) {
+        return new Promise(function (resolve, reject) {
+          const reqId = payload.req_id;
+          window.__pendingPredicts[reqId] = { resolve: resolve, reject: reject };
+          postToStreamlit("streamlit:setComponentValue", {
+            value: payload,
+            dataType: "json",
+          });
+        });
+      };
+
+      window.addEventListener("message", function (event) {
+        const msg = event.data;
+        if (!msg || msg.type !== "streamlit:render") return;
+        const args = msg.args || {};
+
+        if (!mounted && args.studio_html) {
+          mounted = true;
+          frame.srcdoc = args.studio_html;
+          syncFrameHeight();
+        }
+
+        const pred = args.prediction_result;
+        if (pred && pred.req_id && pred.req_id !== lastHandledReqId) {
+          lastHandledReqId = pred.req_id;
+          const pending = window.__pendingPredicts[pred.req_id];
+          if (pending) {
+            delete window.__pendingPredicts[pred.req_id];
+            if (pred.ok) {
+              pending.resolve(pred.data);
+            } else {
+              pending.reject(new Error(pred.error || "Gagal memproses citra di backend Python."));
+            }
+          }
+        }
+      });
+
+      window.addEventListener("resize", syncFrameHeight);
+      postToStreamlit("streamlit:componentReady", { apiVersion: 1 });
+      syncFrameHeight();
+    })();
+  </script>
+</body>
+</html>
