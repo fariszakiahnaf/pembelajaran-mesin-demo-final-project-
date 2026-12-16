@@ -6,9 +6,12 @@ __pycache__/
 venv/
 env/
 
-# Large trained model checkpoints (track compact FP16 proposed model s2_m3.pt for cloud deployment)
+# Large trained model checkpoints (track only the 4 compact FP16 models used by web_app)
 weights/*.pt
 !weights/s2_m3.pt
+!weights/s3_m3.pt
+!weights/s2_m1.pt
+!weights/s2_m2.pt
 weights/*.pth
 weights/*.onnx
 
